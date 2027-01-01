@@ -14,7 +14,7 @@ Parses live offline `.d2s` character files and `ModernSharedStashSoftCoreV2.d2i`
   - `d2r_search_items` — cross-account search by name, mod, quality, ethereal, or sockets with exact `(tab, x, y)` coords
   - `d2r_craftable_runewords` — matches Tab 6 runes (+ optional 1-tier cube-up) against your owned socketed & Larzuk bases
   - `d2r_diff_saves` — snapshot & diff live saves (new drops, moved/sold items, level-ups, quests, Tab 6 deltas)
-  - `d2r_generate_dashboard` — writes a self-contained Sanctuary-themed interactive HTML dashboard (10×10 visual stash grids, authentic Diablo II hover tooltips, interactive character paperdolls with live `W` weapon swap, Hell resist & FCR/FHR breakpoint bars, 33-rune ladder, gem matrix, runeword crafting panel, and global `/` / `⌘K` spotlight search)
+  - `d2r_generate_dashboard` — writes a self-contained Sanctuary-themed interactive HTML dashboard (10×10 visual stash grids with `MOVE/KEEP/CRAFT/SELL` cleanup verdicts & persistent checkboxes, authentic Diablo II item & runeword hover tooltips, interactive character paperdolls with live `W` weapon swap, Hell resist & FCR/FHR breakpoint bars, 33-rune ladder, gem matrix, global `/` / `⌘K` spotlight search, plus pluggable `--advice advice.json` for AI narratives, Next Steps checklists, and Build Guides)
 - **CLI:** Same capabilities from your terminal (`overview`, `char`, `stash`, `search`, `runewords`, `diff`, `html`).
 - **Copilot CLI Skill:** Bundled in `skill/SKILL.md`.
 
@@ -36,6 +36,7 @@ node dist/cli.js search "life tap"
 node dist/cli.js runewords --near
 node dist/cli.js diff --save
 node dist/cli.js html --out dashboard.html
+node dist/cli.js html --out dashboard.html --advice advice.json
 ```
 
 ## MCP Server Configuration

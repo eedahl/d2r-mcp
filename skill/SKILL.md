@@ -16,7 +16,7 @@ Use the `d2r-mcp` MCP tools (or `d2r-mcp` CLI fallback) to read live binary `.d2
    - Unclaimed **Lam Esen (+5 stats)**, **Anya (+10 All Res)**, **Larzuk sockets**, and **Akara respecs**.
 3. **Use `d2r_get_stash` / `d2r_search_items`** for exact `(tab, x, y)` coordinates and actual rolled defense / socket counts. Tab 6 already filters out `0`-quantity empty stackable slots.
 4. **Use `d2r_craftable_runewords`** to check ready-now and 1-rune-away crafts (including 1-tier Horadric Cube upgrades) against owned socketed and Larzuk-eligible bases.
-5. **Use `d2r_generate_dashboard`** (or craft a custom self-contained dark-themed HTML guide) whenever the user wants a full guide, walkthrough, or interactive checklist — prefer **self-contained HTML** over Markdown for reading guides.
+5. **Use `d2r_generate_dashboard`** with an inline `advice` object (or `advicePath`) whenever the user wants a full assessment, stash cleanup, next steps, or leveling guides — it renders your **executive narrative**, **priority Next Steps checklist**, **per-character narratives & upgrades**, **MOVE / KEEP / CRAFT / SELL stash verdicts painted directly onto the 10×10 grids & hover tooltips**, **Diablo II runeword hover tooltips**, and **Build Guides** in one self-contained dark HTML dashboard.
 
 ## Guardrails
 

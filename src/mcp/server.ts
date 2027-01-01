@@ -1,5 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { z } from 'zod';
 import { diffSnapshots, loadLatestSnapshot, saveSnapshot } from '../core/diff.js';
@@ -7,6 +8,7 @@ import { writeDashboardHtml } from '../core/html.js';
 import { loadAccount } from '../core/parser.js';
 import { matchRunewords } from '../core/runewords.js';
 import { searchItems } from '../core/search.js';
+import type { DashboardAdvice } from '../core/types.js';
 
 function jsonResult(data: unknown) {
   return {
@@ -199,20 +201,81 @@ export function createD2rMcpServer(): McpServer {
     'Generate a self-contained dark-themed HTML account dashboard (roster, resists, breakpoints, filterable stash with persistent checkmarks, Tab 6 stock, craftable runewords, and latest diff).',
     {
       outputPath: z.string().describe('Destination path for the generated HTML file'),
+      advicePath: z.string().optional().describe('Optional path to a DashboardAdvice JSON file with narratives, cleanup verdicts, next steps, and guides'),
+      advice: z
+        .object({
+          title: z.string().optional(),
+          subtitle: z.string().optional(),
+          generatedNote: z.string().optional(),
+          executiveSummary: z.array(z.string()).optional(),
+          nextSteps: z
+            .array(
+              z.object({
+                id: z.string().optional(),
+                priority: z.enum(['P0', 'P1', 'P2', 'FARM']),
+                title: z.string(),
+                detail: z.string(),
+                character: z.string().optional(),
+                location: z.string().optional(),
+              }),
+            )
+            .optional(),
+          characterAdvice: z
+            .record(
+              z.string(),
+              z.object({
+                headline: z.string(),
+                narrative: z.string(),
+                nextSteps: z.array(z.string()).optional(),
+                upgrades: z.array(z.string()).optional(),
+              }),
+            )
+            .optional(),
+          cleanup: z
+            .array(
+              z.object({
+                name: z.string(),
+                tab: z.number().int().optional(),
+                x: z.number().int().optional(),
+                y: z.number().int().optional(),
+                verdict: z.enum(['MOVE', 'KEEP', 'CRAFT', 'SELL']),
+                reason: z.string(),
+                target: z.string().optional(),
+              }),
+            )
+            .optional(),
+          guides: z
+            .array(
+              z.object({
+                id: z.string(),
+                title: z.string(),
+                subtitle: z.string().optional(),
+                character: z.string().optional(),
+                sections: z.array(z.object({ heading: z.string(), bullets: z.array(z.string()) })),
+              }),
+            )
+            .optional(),
+        })
+        .optional()
+        .describe('Optional inline DashboardAdvice object (narratives, cleanup verdicts, next steps, build guides)'),
       saveDir: z.string().optional(),
       snapshotDir: z.string().optional(),
     },
-    async ({ outputPath, saveDir, snapshotDir }) => {
+    async ({ outputPath, advicePath, advice, saveDir, snapshotDir }) => {
       const account = loadAccount(saveDir);
       const runewords = matchRunewords(account);
       const prev = loadLatestSnapshot(snapshotDir);
       const diff = prev ? diffSnapshots(prev, account) : undefined;
-      const out = writeDashboardHtml(resolve(outputPath), account, runewords, diff);
+      const loadedAdvice: DashboardAdvice | undefined =
+        (advice as DashboardAdvice | undefined) ??
+        (advicePath ? (JSON.parse(readFileSync(resolve(advicePath), 'utf8')) as DashboardAdvice) : undefined);
+      const out = writeDashboardHtml(resolve(outputPath), account, runewords, diff, loadedAdvice);
       return jsonResult({
         outputPath: out,
         characters: account.characters.length,
         sharedItems: (account.sharedStash?.tabs ?? []).reduce((n, t) => n + t.items.length, 0),
         readyRunewords: runewords.readyNow.length,
+        hasCustomAdvice: Boolean(loadedAdvice),
       });
     },
   );

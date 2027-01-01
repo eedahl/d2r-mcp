@@ -140,6 +140,8 @@ describe('d2r-mcp core', () => {
     assert.equal(rw.readyNow[0].name, 'Spirit');
     assert.equal(rw.readyNow[0].usesCubeUp, true);
     assert.equal(rw.readyNow[0].matchingBases.length, 1);
+    assert.equal(rw.readyNow[0].reqLevel, 25);
+    assert.ok(rw.readyNow[0].mods.some((m) => /Faster Cast Rate/i.test(m)));
   });
 
   it('searches across characters and shared stash with filters', () => {
@@ -177,12 +179,22 @@ describe('d2r-mcp core', () => {
     assert.equal(diff.tab6Deltas[0].delta, 1);
   });
 
-  it('generates valid self-contained HTML dashboard with syntactically valid JS', () => {
-    const acct = makeAccount([], [{ code: 'r07', name: 'Tal Rune', qty: 2 }]);
+  it('generates valid self-contained HTML dashboard with advice overlay and syntactically valid JS', () => {
+    const acct = makeAccount(
+      [makeItem({ id: 'u1', name: 'Bonesnap', quality: 'unique', tab: 1, x: 2, y: 3 })],
+      [{ code: 'r07', name: 'Tal Rune', qty: 2 }],
+    );
     const rw = matchRunewords(acct);
-    const html = generateDashboardHtml(acct, rw);
+    const html = generateDashboardHtml(acct, rw, undefined, {
+      executiveSummary: ['Test narrative bullet'],
+      nextSteps: [{ priority: 'P0', title: 'Claim Hell Anya', detail: '+10 All Res', character: 'Adablada' }],
+      cleanup: [{ name: 'Bonesnap', tab: 1, x: 2, y: 3, verdict: 'MOVE', target: 'Hork', reason: 'Twink weapon' }],
+      guides: [{ id: 'barb', title: 'Hork Guide', sections: [{ heading: 'Leveling', bullets: ['Use Bonesnap at L24'] }] }],
+    });
     assert.ok(html.includes('<!DOCTYPE html>'));
     assert.ok(html.includes('Adablada'));
+    assert.ok(html.includes('Test narrative bullet'));
+    assert.ok(html.includes('Hork Guide'));
     const m = html.match(/<script>([\s\S]*?)<\/script>/);
     assert.ok(m, 'script tag present');
     new Function(m[1]);

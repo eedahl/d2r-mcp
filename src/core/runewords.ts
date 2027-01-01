@@ -1,6 +1,34 @@
 import { GD, isType, itemDef } from '../vendor/horadric/gamedata.js';
+import { propLines, propStatsAt } from '../vendor/horadric/describe.js';
+import type { ItemStat } from '../vendor/horadric/item.js';
 import { formatItemLocation, getAllItems, normalizeName } from './parser.js';
 import type { AccountSnapshot, BaseCandidate, ParsedItem, RunewordMatch, RunewordReport } from './types.js';
+
+function slotForRunewordTypes(itypes: string[]): 'weapon' | 'helm' | 'shield' {
+  const all = new Set(itypes.flatMap((t) => GD.types[t]?.all ?? [t]));
+  if (all.has('weap')) return 'weapon';
+  if (all.has('shld') && !all.has('tors') && !all.has('helm')) return 'shield';
+  return 'helm';
+}
+
+function runewordSocketStats(runes: string[], slot: 'weapon' | 'helm' | 'shield'): ItemStat[] {
+  const out: ItemStat[] = [];
+  for (const r of runes) {
+    for (const m of GD.gems[r]?.[slot] ?? []) {
+      out.push(...propStatsAt(m.code, m.param, m.min, m.max, m.min).stats);
+    }
+  }
+  return out;
+}
+
+function runewordReqLevel(runes: string[]): number {
+  let max = 0;
+  for (const r of runes) {
+    const req = GD.items[r]?.levelReq ?? 0;
+    if (req > max) max = req;
+  }
+  return max;
+}
 
 const RUNE_NAMES: Record<string, string> = {
   r01: 'El', r02: 'Eld', r03: 'Tir', r04: 'Nef', r05: 'Eth', r06: 'Ith',
@@ -65,6 +93,7 @@ function itemMaxSockets(it: ParsedItem): number {
 
 function toBaseCandidate(it: ParsedItem, needsLarzuk: boolean): BaseCandidate {
   return {
+    id: it.id,
     name: it.name,
     baseName: it.baseName,
     code: it.code,
@@ -157,11 +186,16 @@ export function matchRunewords(
       }
     }
 
+    const fixedStats = runewordSocketStats(rw.runes, slotForRunewordTypes(rw.itypes));
+    const mods = propLines(rw.props, fixedStats).map((l) => l.text);
+
     const entry: RunewordMatch = {
       name: rwName,
       runes: rw.runes.map((c) => RUNE_NAMES[c] ?? c),
       runeCount: rw.runes.length,
+      reqLevel: runewordReqLevel(rw.runes),
       itemTypes: rw.itypes.map((t) => GD.types[t]?.name ?? t),
+      mods,
       status: missing.length === 1 ? 'one_rune_away' : matchingBases.length > 0 ? 'ready_now' : 'need_base',
       usesCubeUp,
       cubeNotes,

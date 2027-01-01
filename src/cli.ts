@@ -1,10 +1,12 @@
 #!/usr/bin/env node
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { diffSnapshots, loadLatestSnapshot, saveSnapshot } from './core/diff.js';
 import { writeDashboardHtml } from './core/html.js';
 import { formatItemLocation, loadAccount } from './core/parser.js';
 import { matchRunewords } from './core/runewords.js';
 import { searchItems } from './core/search.js';
+import type { DashboardAdvice } from './core/types.js';
 import { startMcpServer } from './mcp/server.js';
 
 function getFlag(args: string[], flag: string): string | undefined {
@@ -27,7 +29,7 @@ Usage:
   d2r-mcp search <query> [--owner <name>] [--save-dir <dir>] [--json]
   d2r-mcp runewords [--near] [--no-cube] [--filter <name>] [--save-dir <dir>] [--json]
   d2r-mcp diff [--save] [--save-dir <dir>] [--snapshot-dir <dir>] [--json]
-  d2r-mcp html [--out <file>] [--save-dir <dir>]
+  d2r-mcp html [--out <file>] [--advice <advice.json>] [--save-dir <dir>]
 
 Environment:
   D2R_SAVE_DIR       Path to D2R save directory containing *.d2s & *.d2i
@@ -192,10 +194,14 @@ async function main(): Promise<void> {
 
   if (cmd === 'html') {
     const outPath = resolve(getFlag(args, '--out') ?? 'dashboard.html');
+    const advicePath = getFlag(args, '--advice');
+    const advice: DashboardAdvice | undefined = advicePath
+      ? (JSON.parse(readFileSync(resolve(advicePath), 'utf8')) as DashboardAdvice)
+      : undefined;
     const rw = matchRunewords(account);
     const prev = loadLatestSnapshot(snapshotDir);
     const diff = prev ? diffSnapshots(prev, account) : undefined;
-    writeDashboardHtml(outPath, account, rw, diff);
+    writeDashboardHtml(outPath, account, rw, diff, advice);
     console.log(`Wrote self-contained HTML dashboard: ${outPath}`);
     return;
   }

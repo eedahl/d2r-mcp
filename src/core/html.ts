@@ -1,5 +1,6 @@
 import { writeFileSync } from 'node:fs';
-import type { AccountSnapshot, RunewordReport, SnapshotDiff } from './types.js';
+import { resolveDashboardAdvice } from './triage.js';
+import type { AccountSnapshot, DashboardAdvice, RunewordReport, SnapshotDiff } from './types.js';
 
 function safeJson(data: unknown): string {
   return JSON.stringify(data).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
@@ -9,11 +10,14 @@ export function generateDashboardHtml(
   account: AccountSnapshot,
   runewords: RunewordReport,
   diff?: SnapshotDiff,
+  userAdvice?: DashboardAdvice,
 ): string {
+  const advice = resolveDashboardAdvice(account, runewords, userAdvice);
   const payload = {
     account,
     runewords,
     diff: diff ?? null,
+    advice,
   };
 
   return `<!DOCTYPE html>
@@ -155,6 +159,37 @@ input[type=search],select{background:#0e121a;color:var(--text);border:1px solid 
 .d2-tile.sz-1x1 .t-name{font-size:9px;-webkit-line-clamp:2}
 .d2-tile .t-pips{position:absolute;bottom:2px;right:3px;font-size:8.5px;letter-spacing:1px;line-height:1}
 .d2-tile .t-eth{position:absolute;top:1px;left:3px;font-size:8px;font-weight:800;color:var(--eth);text-shadow:0 1px 2px #000}
+.d2-tile .t-verd{position:absolute;top:2px;right:2px;font-size:8px;font-weight:800;line-height:1;padding:1px 3px;border-radius:3px;letter-spacing:.03em;box-shadow:0 1px 3px rgba(0,0,0,.7)}
+.v-MOVE{background:#123846;color:#5ce1ff;border:1px solid #2b8ca8}
+.v-KEEP{background:#143622;color:#56d388;border:1px solid #2b7a4b}
+.v-CRAFT{background:#2d1a47;color:#c792ff;border:1px solid #6b3fa0}
+.v-SELL{background:#471619;color:#ff7b7b;border:1px solid #a83238}
+.vbadge{display:inline-block;font-size:10px;font-weight:750;padding:1px 6px;border-radius:4px;letter-spacing:.04em;white-space:nowrap}
+.briefing{border-left:3px solid var(--gold);background:linear-gradient(90deg,rgba(223,184,110,.08),var(--card) 38%)}
+.briefing ul{margin:0;padding-left:18px}
+.briefing li{margin:4px 0;color:#d6dce8}
+.step-row{display:flex;align-items:flex-start;gap:10px;padding:8px 10px;border-bottom:1px solid #202738;border-radius:6px;transition:background .12s}
+.step-row:hover{background:#1b2233}
+.step-row:last-child{border-bottom:none}
+.step-row.done{opacity:.38;text-decoration:line-through}
+.pri{font-size:10px;font-weight:800;padding:2px 6px;border-radius:4px;letter-spacing:.04em;flex-shrink:0;margin-top:2px}
+.pri-P0{background:#4a1719;color:#ff8080;border:1px solid #a83238}
+.pri-P1{background:#3d2b10;color:#f5c062;border:1px solid #966b22}
+.pri-P2{background:#1a2842;color:#8bb4ff;border:1px solid #3c5c94}
+.pri-FARM{background:#143622;color:#56d388;border:1px solid #2b7a4b}
+.prog-wrap{display:flex;align-items:center;gap:8px;min-width:140px}
+.prog-bar{flex:1;height:6px;background:#1e2436;border-radius:99px;overflow:hidden}
+.prog-fill{height:100%;background:linear-gradient(90deg,var(--gold-dim),var(--good));transition:width .2s}
+.char-advice{border-left:3px solid var(--gold);background:linear-gradient(90deg,rgba(223,184,110,.07),var(--card) 45%)}
+.char-advice p{margin:4px 0 8px;color:#d5dbe8}
+.char-advice ul{margin:4px 0 0;padding-left:18px;font-size:12.5px}
+.char-advice li{margin:3px 0}
+.guide-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px}
+.rw-hover{cursor:help}
+.rw-hover:hover{background:#1f2638}
+#d2tip .tip-rw-runes{font-size:12.5px;color:var(--q-crafted);font-weight:700;margin-bottom:4px;letter-spacing:.02em}
+#d2tip .tip-stock{font-size:11px;color:#b8becf;margin-top:6px;border-top:1px solid #222738;padding-top:5px;line-height:1.4}
+#d2tip .tip-advice{font-size:11.5px;margin-top:6px;padding:5px 7px;border-radius:4px;text-align:left;line-height:1.35}
 
 .qt-unique{background:linear-gradient(155deg,#2d2415,#18130b);border:1px solid #8c6e3b;color:var(--q-unique)}
 .qt-set{background:linear-gradient(155deg,#122917,#0a170d);border:1px solid #2b8a36;color:var(--q-set)}
@@ -243,10 +278,18 @@ code{background:#0e121a;border:1px solid #232a3d;padding:1px 5px;border-radius:4
 <script>
 window.__D2R_DATA__ = ${safeJson(payload)};
 
-const { account, runewords, diff } = window.__D2R_DATA__;
+const { account, runewords, diff, advice } = window.__D2R_DATA__;
 const LS_KEY = 'd2r_mcp_checked_v2';
 const checkedSet = new Set(JSON.parse(localStorage.getItem(LS_KEY) || '[]'));
 const ITEM_BY_UID = new Map();
+const UID_BY_ITEM_ID = new Map();
+const RW_BY_UID = new Map();
+const CLEANUP_BY_LOC = new Map();
+for (const c of (advice.cleanup || [])) {
+  if (c.tab !== undefined && c.x !== undefined && c.y !== undefined) {
+    CLEANUP_BY_LOC.set(c.tab + ':' + c.x + ':' + c.y, c);
+  }
+}
 const ALL_RUNES = [
   'El','Eld','Tir','Nef','Eth','Ith','Tal','Ral','Ort','Thul','Amn','Sol','Shael','Dol','Hel','Io',
   'Lum','Ko','Fal','Lem','Pul','Um','Mal','Ist','Gul','Vex','Ohm','Lo','Sur','Ber','Jah','Cham','Zod'
@@ -257,6 +300,10 @@ function esc(s) {
 }
 function fmtGold(n) { return Number(n || 0).toLocaleString('en-US'); }
 function resColor(v, cap) { return v >= cap ? 'var(--good)' : v >= 45 ? 'var(--gold)' : v >= 0 ? 'var(--warn)' : 'var(--bad)'; }
+function itemAdvice(it) {
+  if (it.container !== 'shared_stash') return null;
+  return CLEANUP_BY_LOC.get((it.tab || 0) + ':' + (it.x ?? 0) + ':' + (it.y ?? 0)) || null;
+}
 function itemLoc(it) {
   if (it.container === 'shared_stash') return 'Shared T' + (it.tab || '?') + ' (' + (it.x ?? 0) + ',' + (it.y ?? 0) + ')';
   if (it.container === 'equipped' || it.container === 'swap' || it.container === 'merc') return it.owner + ' [' + it.container + ': ' + (it.slot || '') + ']';
@@ -266,6 +313,12 @@ function itemKey(it) { return it.owner + ':' + it.container + ':' + (it.tab || 0
 function registerItem(it) {
   const uid = 'i_' + ITEM_BY_UID.size;
   ITEM_BY_UID.set(uid, it);
+  if (it.id && !UID_BY_ITEM_ID.has(it.id)) UID_BY_ITEM_ID.set(it.id, uid);
+  return uid;
+}
+function registerRw(rw) {
+  const uid = 'rw_' + RW_BY_UID.size;
+  RW_BY_UID.set(uid, rw);
   return uid;
 }
 function saveChecked() { localStorage.setItem(LS_KEY, JSON.stringify([...checkedSet])); }
@@ -280,9 +333,10 @@ function toggleCheck(key) {
     if (cb) cb.checked = isDone;
   });
   applyStashFilter();
+  applyStepsFilter();
 }
 
-// ---------- Floating Diablo II Tooltip ----------
+// ---------- Floating Diablo II Tooltip (Items + Runewords) ----------
 const tipEl = document.getElementById('d2tip');
 function showTip(uid, ev) {
   const it = ITEM_BY_UID.get(uid);
@@ -304,6 +358,11 @@ function showTip(uid, ev) {
       (it.socketedItems && it.socketedItems.length ? ': ' + esc(it.socketedItems.join(', ')) : ' — Open') + '</div>'
     : '';
 
+  const adv = itemAdvice(it);
+  const advHtml = adv
+    ? '<div class="tip-advice v-' + esc(adv.verdict) + '"><b>' + esc(adv.verdict) + (adv.target ? ' → ' + esc(adv.target) : '') + ':</b> ' + esc(adv.reason) + '</div>'
+    : '';
+
   tipEl.style.borderColor = 'var(--q-' + it.quality + ', var(--gold-dim))';
   tipEl.innerHTML =
     '<div class="tip-title q-' + esc(it.quality) + '">' + esc(it.name) + '</div>' +
@@ -312,10 +371,40 @@ function showTip(uid, ev) {
     modLines +
     (it.ethereal ? '<div class="tip-eth">Ethereal (Cannot be Repaired)</div>' : '') +
     sockHtml +
+    advHtml +
     '<div class="tip-loc">' + esc(itemLoc(it)) + '</div>';
   tipEl.style.display = 'block';
   moveTip(ev);
 }
+
+function showRwTip(uid, ev) {
+  const rw = RW_BY_UID.get(uid);
+  if (!rw) return;
+  const rc = runewords.runeCounts || {};
+  const needCounts = {};
+  for (const r of rw.runes) needCounts[r] = (needCounts[r] || 0) + 1;
+  const stockHtml = Object.entries(needCounts).map(([r, need]) => {
+    const have = rc[r] || 0;
+    const ok = have >= need;
+    return '<span style="color:' + (ok ? 'var(--good)' : 'var(--bad)') + '">' + (ok ? '✓' : '✗') + ' ' + esc(r) + ' (' + have + '/' + need + ')</span>';
+  }).join(' · ');
+  const modLines = (rw.mods || []).map(m => '<div class="tip-mod">' + esc(m) + '</div>').join('');
+  const cubeHtml = rw.cubeNotes && rw.cubeNotes.length
+    ? '<div class="tip-eth" style="color:var(--good)">' + esc(rw.cubeNotes.join(' · ')) + '</div>'
+    : '';
+
+  tipEl.style.borderColor = 'var(--q-runeword)';
+  tipEl.innerHTML =
+    '<div class="tip-title q-runeword">' + esc(rw.name) + '</div>' +
+    '<div class="tip-rw-runes">\\'' + esc(rw.runes.join('')) + '\\'</div>' +
+    '<div class="tip-meta">' + rw.runeCount + ' Sockets · ' + esc(rw.itemTypes.join(', ')) + (rw.reqLevel ? ' · Req Lvl ' + rw.reqLevel : '') + '</div>' +
+    (modLines || '<div class="tip-meta muted">Runeword stats unavailable</div>') +
+    cubeHtml +
+    '<div class="tip-stock">' + stockHtml + '</div>';
+  tipEl.style.display = 'block';
+  moveTip(ev);
+}
+
 function moveTip(ev) {
   if (tipEl.style.display !== 'block') return;
   const pad = 16;
@@ -330,12 +419,14 @@ function moveTip(ev) {
 function hideTip() { tipEl.style.display = 'none'; }
 
 document.addEventListener('mouseover', ev => {
-  const el = ev.target.closest('[data-tip-uid]');
-  if (el) showTip(el.dataset.tipUid, ev);
+  const itemEl = ev.target.closest('[data-tip-uid]');
+  if (itemEl) { showTip(itemEl.dataset.tipUid, ev); return; }
+  const rwEl = ev.target.closest('[data-rw-uid]');
+  if (rwEl) { showRwTip(rwEl.dataset.rwUid, ev); return; }
 });
 document.addEventListener('mousemove', moveTip);
 document.addEventListener('mouseout', ev => {
-  if (ev.target.closest('[data-tip-uid]')) hideTip();
+  if (ev.target.closest('[data-tip-uid],[data-rw-uid]')) hideTip();
 });
 
 // ---------- Visual 10x10 / 10x4 Grid Renderer ----------
@@ -359,15 +450,18 @@ function renderVisualGrid(items, rows = 10, gridId = '') {
       ? '<span class="t-pips">' + '●'.repeat(it.filledSockets) + '○'.repeat(it.openSockets) + '</span>'
       : '';
     const eth = it.ethereal ? '<span class="t-eth">ETH</span>' : '';
+    const adv = itemAdvice(it);
+    const verd = adv ? '<span class="t-verd v-' + esc(adv.verdict) + '" title="' + esc(adv.verdict + ': ' + adv.reason) + '">' + esc(adv.verdict[0]) + '</span>' : '';
     const doneCls = checkedSet.has(key) ? ' done' : '';
     const szCls = (w === 1 && h === 1) ? ' sz-1x1' : '';
-    const searchBlob = esc((it.name + ' ' + it.baseName + ' ' + (it.mods || []).join(' ') + ' ' + (it.socketedItems || []).join(' ')).toLowerCase());
+    const searchBlob = esc((it.name + ' ' + it.baseName + ' ' + (it.mods || []).join(' ') + ' ' + (it.socketedItems || []).join(' ') + ' ' + (adv ? adv.verdict + ' ' + adv.reason + ' ' + (adv.target || '') : '')).toLowerCase());
     return '<div class="d2-tile qt-' + esc(it.quality) + (it.ethereal ? ' qt-eth' : '') + doneCls + szCls + '"' +
       ' data-tip-uid="' + uid + '" data-chk-key="' + esc(key) + '" data-q="' + esc(it.quality) + '"' +
+      ' data-verdict="' + esc(adv ? adv.verdict : '') + '"' +
       ' data-eth="' + (it.ethereal ? '1' : '0') + '" data-sock="' + it.totalSockets + '" data-search="' + searchBlob + '"' +
       ' style="left:' + left + 'px;top:' + top + 'px;width:' + width + 'px;height:' + height + 'px"' +
       ' onclick="toggleCheck(this.dataset.chkKey)">' +
-      eth + '<span class="t-name">' + esc(it.name) + '</span>' + pips + '</div>';
+      eth + verd + '<span class="t-name">' + esc(it.name) + '</span>' + pips + '</div>';
   }).join('');
 
   return '<div class="grid-scroll"><div class="d2-grid' + (rows === 4 ? ' inv-grid' : '') + '"' +
@@ -379,23 +473,29 @@ function renderItemTable(items, showLoc = true, tableId = '') {
     const uid = registerItem(it);
     const key = itemKey(it);
     const done = checkedSet.has(key);
+    const adv = itemAdvice(it);
     const tags = [];
     if (it.ethereal) tags.push('<span class="tag eth">ETH</span>');
     if (it.totalSockets > 0) tags.push('<span class="tag sock">' + it.filledSockets + '/' + it.totalSockets + 'os</span>');
     if (it.defense) tags.push('<span class="tag">' + it.defense + ' def</span>');
     if (it.reqLevel) tags.push('<span class="tag">L' + it.reqLevel + '</span>');
     if (it.reqStr) tags.push('<span class="tag">' + it.reqStr + ' Str</span>');
-    const searchBlob = esc((it.name + ' ' + it.baseName + ' ' + (it.mods || []).join(' ')).toLowerCase());
+    const searchBlob = esc((it.name + ' ' + it.baseName + ' ' + (it.mods || []).join(' ') + ' ' + (adv ? adv.verdict + ' ' + adv.reason + ' ' + (adv.target || '') : '')).toLowerCase());
+    const verdCell = adv
+      ? '<span class="vbadge v-' + esc(adv.verdict) + '">' + esc(adv.verdict) + (adv.target ? ' → ' + esc(adv.target) : '') + '</span>'
+      : '<span class="muted">—</span>';
+    const noteText = adv ? adv.reason : (it.mods || []).slice(0, 4).join(' · ');
     return '<tr class="hoverable' + (done ? ' done' : '') + '" data-tip-uid="' + uid + '" data-chk-key="' + esc(key) + '"' +
-      ' data-q="' + esc(it.quality) + '" data-tab="' + (it.tab || 0) + '" data-eth="' + (it.ethereal ? '1' : '0') + '"' +
+      ' data-q="' + esc(it.quality) + '" data-verdict="' + esc(adv ? adv.verdict : '') + '" data-tab="' + (it.tab || 0) + '" data-eth="' + (it.ethereal ? '1' : '0') + '"' +
       ' data-sock="' + it.totalSockets + '" data-search="' + searchBlob + '">' +
       '<td style="width:26px"><input type="checkbox"' + (done ? ' checked' : '') + ' data-row-chk="1"></td>' +
+      '<td>' + verdCell + '</td>' +
       '<td><span class="q-' + esc(it.quality) + '">' + esc(it.name) + '</span>' + tags.join('') + '</td>' +
       '<td class="muted small" style="white-space:nowrap">' + esc(showLoc ? itemLoc(it) : (it.slot || '')) + '</td>' +
-      '<td class="small" style="color:#c2c9d8">' + esc((it.mods || []).slice(0, 4).join(' · ')) + '</td></tr>';
+      '<td class="small" style="color:#c2c9d8">' + esc(noteText) + '</td></tr>';
   }).join('');
-  return '<table' + (tableId ? ' id="' + tableId + '"' : '') + '><thead><tr><th></th><th>Item</th><th>' + (showLoc ? 'Location' : 'Slot') + '</th><th>Key Mods</th></tr></thead><tbody>' +
-    (rows || '<tr><td colspan="4" class="muted">None</td></tr>') + '</tbody></table>';
+  return '<table' + (tableId ? ' id="' + tableId + '"' : '') + '><thead><tr><th></th><th>Verdict</th><th>Item</th><th>' + (showLoc ? 'Location' : 'Slot') + '</th><th>Advisor Note / Key Mods</th></tr></thead><tbody>' +
+    (rows || '<tr><td colspan="5" class="muted">None</td></tr>') + '</tbody></table>';
 }
 
 document.addEventListener('change', ev => {
@@ -491,6 +591,20 @@ function renderCharacterPanel(ch) {
       ch.skills.slice(0, 12).map(s => '<span class="pill">' + esc(s.name) + ' <b>' + s.points + '</b></span>').join('') + '</div></div>'
     : '';
 
+  const cAdv = advice.characterAdvice?.[ch.name];
+  const advCardHtml = cAdv ? '<div class="card char-advice"><h3>Advisor Assessment <span class="muted small">' + esc(cAdv.headline) + '</span></h3>' +
+    '<p>' + esc(cAdv.narrative) + '</p>' +
+    (cAdv.nextSteps && cAdv.nextSteps.length ? '<div class="small" style="color:var(--gold);font-weight:700;margin-top:6px">Next Steps</div><ul>' +
+      cAdv.nextSteps.map((s, idx) => {
+        const skey = 'cstep:' + ch.name + ':' + idx;
+        const done = checkedSet.has(skey);
+        return '<li style="list-style:none;margin-left:-14px" class="' + (done ? 'done' : '') + '" data-chk-key="' + esc(skey) + '">' +
+          '<label style="cursor:pointer;display:flex;gap:6px;align-items:flex-start"><input type="checkbox"' + (done ? ' checked' : '') + ' onchange="toggleCheck(\\'' + esc(skey) + '\\')"><span>' + esc(s) + '</span></label></li>';
+      }).join('') + '</ul>' : '') +
+    (cAdv.upgrades && cAdv.upgrades.length ? '<div class="small" style="color:var(--good);font-weight:700;margin-top:8px">Target Upgrades</div><ul>' +
+      cAdv.upgrades.map(u => '<li>' + esc(u) + '</li>').join('') + '</ul>' : '') +
+  '</div>' : '';
+
   return '<section class="panel" id="panel-char-' + esc(ch.name) + '">' +
     '<div class="char-layout">' +
       '<div>' +
@@ -500,6 +614,7 @@ function renderCharacterPanel(ch) {
         mercHtml +
       '</div>' +
       '<div>' +
+        advCardHtml +
         '<div class="card"><h3>Stats, Hell Resists &amp; Breakpoints <span class="muted small">Synced ' + esc(ch.mtimeIso.replace('T',' ').slice(0,16)) + ' UTC</span></h3>' +
           '<div class="pills">' +
             '<span class="pill"><b>Base:</b> ' + ch.baseStats.strength + ' Str · ' + ch.baseStats.dexterity + ' Dex · ' + ch.baseStats.vitality + ' Vit · ' + ch.baseStats.energy + ' Ene</span>' +
@@ -523,20 +638,37 @@ function renderCharacterPanel(ch) {
   '</section>';
 }
 
-// ---------- Shared Stash Panel (Visual 10x10 Grid + Table Toggle) ----------
+// ---------- Shared Stash & Cleanup Panel (Visual 10x10 Grid + Cleanup Table) ----------
 let activeStashTab = 1;
 let stashMode = 'grid';
+let activeVerdict = '';
 
 function renderStashPanel() {
   const tabs = account.sharedStash?.tabs || [];
   const allShared = tabs.flatMap(t => t.items);
+  const vCounts = { MOVE: 0, KEEP: 0, CRAFT: 0, SELL: 0 };
+  for (const it of allShared) {
+    const v = itemAdvice(it)?.verdict;
+    if (v && vCounts[v] !== undefined) vCounts[v]++;
+  }
   const tabBtns = tabs.map(t =>
     '<button class="subtab' + (t.tab === activeStashTab ? ' active' : '') + '" data-stab="' + t.tab + '" onclick="setStashTab(' + t.tab + ')">Tab ' + t.tab + ' (' + t.items.length + ')</button>'
   ).join('') + '<button class="subtab" data-stab="0" onclick="setStashTab(0)">All Tabs (' + allShared.length + ')</button>';
 
+  const verdBtns = [
+    ['', 'All Verdicts (' + allShared.length + ')'],
+    ['MOVE', 'MOVE (' + vCounts.MOVE + ')'],
+    ['SELL', 'SELL (' + vCounts.SELL + ')'],
+    ['CRAFT', 'CRAFT (' + vCounts.CRAFT + ')'],
+    ['KEEP', 'KEEP (' + vCounts.KEEP + ')'],
+  ].map(([val, lbl]) =>
+    '<button class="subtab' + (val === '' ? ' active' : '') + '" data-vfilter="' + val + '" onclick="setVerdictFilter(\\'' + val + '\\')">' +
+    (val ? '<span class="vbadge v-' + val + '" style="margin-right:4px">' + val[0] + '</span>' : '') + lbl + '</button>'
+  ).join('');
+
   const gridPanels = tabs.map(t =>
     '<div class="stash-grid-wrap" data-grid-tab="' + t.tab + '" style="' + (t.tab === activeStashTab ? '' : 'display:none') + '">' +
-      '<div class="muted small" style="margin-bottom:6px">Tab ' + t.tab + ' — ' + t.items.length + ' items (Hover for D2 tooltip · Click tile to check off)</div>' +
+      '<div class="muted small" style="margin-bottom:6px">Tab ' + t.tab + ' — ' + t.items.length + ' items (Hover for D2 tooltip + Advisor Verdict · Click tile to check off · Corner pips: M=Move, S=Sell, C=Craft, K=Keep)</div>' +
       renderVisualGrid(t.items, 10, 'sgrid-' + t.tab) +
     '</div>'
   ).join('');
@@ -546,11 +678,15 @@ function renderStashPanel() {
       '<div class="subtabs" id="stash-subtabs">' + tabBtns + '</div>' +
       '<div style="margin-left:auto;display:flex;gap:6px">' +
         '<button class="subtab active" id="mode-grid" data-smode="grid">10×10 Grid</button>' +
-        '<button class="subtab" id="mode-table" data-smode="table">Table</button>' +
+        '<button class="subtab" id="mode-table" data-smode="table">Cleanup Table</button>' +
       '</div>' +
     '</div>' +
     '<div class="stash-toolbar">' +
-      '<input type="search" id="sf-q" placeholder="Highlight / filter items or mods..." oninput="applyStashFilter()" style="min-width:230px">' +
+      '<div class="subtabs" id="stash-vtabs">' + verdBtns + '</div>' +
+      '<div class="prog-wrap" style="margin-left:auto"><span class="small muted" id="sf-prog-txt">0 / 0 done</span><div class="prog-bar"><div class="prog-fill" id="sf-prog-fill" style="width:0%"></div></div></div>' +
+    '</div>' +
+    '<div class="stash-toolbar">' +
+      '<input type="search" id="sf-q" placeholder="Highlight / filter items, mods, or advisor notes..." oninput="applyStashFilter()" style="min-width:240px">' +
       '<select id="sf-qual" onchange="applyStashFilter()">' +
         '<option value="">All Qualities</option><option value="unique">Unique</option><option value="set">Set</option>' +
         '<option value="runeword">Runeword</option><option value="rare">Rare</option><option value="crafted">Crafted</option>' +
@@ -575,6 +711,12 @@ window.setStashTab = function(n) {
   applyStashFilter();
 };
 
+window.setVerdictFilter = function(v) {
+  activeVerdict = v;
+  document.querySelectorAll('#stash-vtabs .subtab').forEach(b => b.classList.toggle('active', b.dataset.vfilter === v));
+  applyStashFilter();
+};
+
 window.setStashMode = function(m) {
   stashMode = m;
   document.getElementById('mode-grid').classList.toggle('active', m === 'grid');
@@ -595,34 +737,47 @@ window.applyStashFilter = function() {
   const ethOnly = document.getElementById('sf-eth')?.checked;
   const sockOnly = document.getElementById('sf-sock')?.checked;
   const hideDone = document.getElementById('sf-hide')?.checked;
-  const hasFilter = Boolean(q || qual || ethOnly || sockOnly);
-  let shown = 0;
+  const hasFilter = Boolean(q || qual || ethOnly || sockOnly || activeVerdict);
+  let shown = 0, totalScope = 0, doneScope = 0;
 
   document.querySelectorAll('#stash-grids-container .d2-tile').forEach(el => {
+    const inTab = activeStashTab === 0 || Number(el.closest('.stash-grid-wrap')?.dataset.gridTab) === activeStashTab;
     const okQ = !q || (el.dataset.search || '').includes(q);
     const okQual = !qual || el.dataset.q === qual;
+    const okVerd = !activeVerdict || el.dataset.verdict === activeVerdict;
     const okEth = !ethOnly || el.dataset.eth === '1';
     const okSock = !sockOnly || Number(el.dataset.sock) > 0;
-    const okDone = !hideDone || !el.classList.contains('done');
-    const match = okQ && okQual && okEth && okSock && okDone;
+    const isDone = el.classList.contains('done');
+    const okDone = !hideDone || !isDone;
+    const baseMatch = okQ && okQual && okVerd && okEth && okSock;
+    const match = baseMatch && okDone;
     el.style.display = okDone ? '' : 'none';
     el.classList.toggle('dim', hasFilter && !match);
     el.classList.toggle('hit', hasFilter && match);
-    if (match && (activeStashTab === 0 || Number(el.closest('.stash-grid-wrap')?.dataset.gridTab) === activeStashTab)) shown++;
+    if (inTab && baseMatch) {
+      totalScope++;
+      if (isDone) doneScope++;
+    }
+    if (inTab && match) shown++;
   });
 
   document.querySelectorAll('#stash-tbl tbody tr').forEach(tr => {
     const okTab = activeStashTab === 0 || Number(tr.dataset.tab) === activeStashTab;
     const okQ = !q || (tr.dataset.search || '').includes(q);
     const okQual = !qual || tr.dataset.q === qual;
+    const okVerd = !activeVerdict || tr.dataset.verdict === activeVerdict;
     const okEth = !ethOnly || tr.dataset.eth === '1';
     const okSock = !sockOnly || Number(tr.dataset.sock) > 0;
     const okDone = !hideDone || !tr.classList.contains('done');
-    tr.style.display = (okTab && okQ && okQual && okEth && okSock && okDone) ? '' : 'none';
+    tr.style.display = (okTab && okQ && okQual && okVerd && okEth && okSock && okDone) ? '' : 'none';
   });
 
   const cEl = document.getElementById('sf-count');
   if (cEl) cEl.textContent = shown + ' matching';
+  const pTxt = document.getElementById('sf-prog-txt');
+  const pFill = document.getElementById('sf-prog-fill');
+  if (pTxt) pTxt.textContent = doneScope + ' / ' + totalScope + ' checked';
+  if (pFill) pFill.style.width = (totalScope ? Math.round((doneScope / totalScope) * 100) : 0) + '%';
 };
 
 // ---------- Tab 6 Visual 33-Rune Ladder + Gem Matrix ----------
@@ -672,37 +827,115 @@ function renderTab6Panel() {
   '</section>';
 }
 
-// ---------- Runewords Panel ----------
+// ---------- Runewords Panel (with Diablo II Hover Tooltips!) ----------
 function renderRunewordsPanel() {
-  const mkTable = (title, list) => '<div class="card"><h3>' + title + ' (' + list.length + ')</h3>' +
-    '<table><thead><tr><th>Runeword</th><th>Runes</th><th>Types</th><th>Bases &amp; Cube Notes</th></tr></thead><tbody>' +
-    (list.slice(0, 45).map(rw => {
+  const mkBasePill = b => {
+    const tipUid = b.id && UID_BY_ITEM_ID.get(b.id);
+    return '<span class="pill"' + (tipUid ? ' data-tip-uid="' + tipUid + '" style="cursor:pointer"' : '') + '>' +
+      (b.ethereal ? '<span style="color:var(--eth)">Eth </span>' : '') +
+      (b.openSockets ? b.openSockets + 'os ' : '') + esc(b.baseName) +
+      ' <span class="muted">@ ' + esc(b.location) + '</span></span>';
+  };
+  const mkTable = (title, list) => '<div class="card"><h3>' + title + ' (' + list.length + ') <span class="muted small">Hover any runeword or owned base for full D2 stats</span></h3>' +
+    '<table><thead><tr><th>Runeword</th><th>Runes</th><th>Req</th><th>Types</th><th>Owned Bases &amp; Cube Notes</th></tr></thead><tbody>' +
+    (list.slice(0, 60).map(rw => {
+      const rwUid = registerRw(rw);
       const parts = [];
       if (rw.missingRune) parts.push('<span class="tag" style="color:var(--warn)">Need ' + esc(rw.missingRune) + '</span>');
       if (rw.cubeNotes && rw.cubeNotes.length) parts.push('<span class="tag" style="color:var(--good)">' + esc(rw.cubeNotes.join('; ')) + '</span>');
       if (rw.matchingBases.length) {
-        parts.push(rw.matchingBases.slice(0, 3).map(b =>
-          '<span class="pill">' + (b.ethereal ? 'Eth ' : '') + b.openSockets + 'os ' + esc(b.baseName) + ' <span class="muted">@ ' + esc(b.location) + '</span></span>'
-        ).join(' '));
+        parts.push(rw.matchingBases.slice(0, 3).map(mkBasePill).join(' '));
       } else if (rw.larzukBases.length) {
-        parts.push('<span class="muted small">Larzuk: </span>' + rw.larzukBases.slice(0, 2).map(b =>
-          '<span class="pill">' + (b.ethereal ? 'Eth ' : '') + esc(b.baseName) + ' <span class="muted">@ ' + esc(b.location) + '</span></span>'
-        ).join(' '));
+        parts.push('<span class="muted small">Larzuk: </span>' + rw.larzukBases.slice(0, 2).map(mkBasePill).join(' '));
       }
-      return '<tr><td><span class="q-runeword">' + esc(rw.name) + '</span></td><td><code>' + esc(rw.runes.join(' + ')) + '</code></td>' +
-        '<td class="small muted">' + esc(rw.itemTypes.join(', ')) + '</td><td>' + parts.join(' ') + '</td></tr>';
-    }).join('') || '<tr><td colspan="4" class="muted">None</td></tr>') + '</tbody></table></div>';
+      const searchBlob = esc((rw.name + ' ' + rw.runes.join(' ') + ' ' + rw.itemTypes.join(' ') + ' ' + (rw.mods || []).join(' ')).toLowerCase());
+      return '<tr class="rw-hover" data-rw-uid="' + rwUid + '" data-rw-search="' + searchBlob + '">' +
+        '<td><span class="q-runeword">' + esc(rw.name) + '</span></td>' +
+        '<td><code>' + esc(rw.runes.join(' + ')) + '</code></td>' +
+        '<td class="small muted">' + (rw.reqLevel ? 'L' + rw.reqLevel : '—') + '</td>' +
+        '<td class="small muted">' + esc(rw.itemTypes.join(', ')) + '</td>' +
+        '<td>' + parts.join(' ') + '</td></tr>';
+    }).join('') || '<tr><td colspan="5" class="muted">None</td></tr>') + '</tbody></table></div>';
 
   return '<section class="panel" id="panel-runewords">' +
+    '<div class="card"><div class="stash-toolbar" style="margin-bottom:0">' +
+      '<input type="search" id="rw-q" placeholder="Filter runewords by name, rune, base type, or stat (e.g. teleport, aura, fcr, hustle)..." oninput="filterRunewords()" style="flex:1;min-width:260px">' +
+    '</div></div>' +
     mkTable('Ready to Craft Right Now (Runes + Exact Base)', runewords.readyNow) +
     mkTable('Have All Runes (Need Base)', runewords.needBase) +
     mkTable('One Rune Away', runewords.oneRuneAway) +
   '</section>';
 }
 
-// ---------- Overview Panel ----------
+window.filterRunewords = function() {
+  const q = (document.getElementById('rw-q')?.value || '').trim().toLowerCase();
+  document.querySelectorAll('#panel-runewords tbody tr[data-rw-search]').forEach(tr => {
+    tr.style.display = (!q || tr.dataset.rwSearch.includes(q)) ? '' : 'none';
+  });
+};
+
+// ---------- Build & Leveling Guides Panel ----------
+let activeGuideId = (advice.guides && advice.guides[0]) ? advice.guides[0].id : '';
+function renderGuidesPanel() {
+  const guides = advice.guides || [];
+  if (!guides.length) return '';
+  const btns = guides.map(g =>
+    '<button class="subtab' + (g.id === activeGuideId ? ' active' : '') + '" data-gid="' + esc(g.id) + '" onclick="setGuideTab(\\'' + esc(g.id) + '\\')">' + esc(g.title) + '</button>'
+  ).join('');
+  const bodies = guides.map(g =>
+    '<div class="guide-body" data-gbody="' + esc(g.id) + '" style="' + (g.id === activeGuideId ? '' : 'display:none') + '">' +
+      '<div class="card briefing"><h3>' + esc(g.title) + (g.character ? ' <button class="subtab" data-open-tab="char-' + esc(g.character) + '">Inspect ' + esc(g.character) + ' →</button>' : '') + '</h3>' +
+        (g.subtitle ? '<div class="muted">' + esc(g.subtitle) + '</div>' : '') +
+      '</div>' +
+      '<div class="guide-grid">' +
+        g.sections.map(sec => '<div class="card"><h3>' + esc(sec.heading) + '</h3><ul style="margin:0;padding-left:18px">' +
+          sec.bullets.map(b => '<li style="margin:4px 0;color:#d6dce8">' + esc(b) + '</li>').join('') +
+        '</ul></div>').join('') +
+      '</div>' +
+    '</div>'
+  ).join('');
+  return '<section class="panel" id="panel-guides"><div class="card"><div class="subtabs" id="guide-subtabs">' + btns + '</div></div>' + bodies + '</section>';
+}
+window.setGuideTab = function(id) {
+  activeGuideId = id;
+  document.querySelectorAll('#guide-subtabs .subtab').forEach(b => b.classList.toggle('active', b.dataset.gid === id));
+  document.querySelectorAll('.guide-body').forEach(b => { b.style.display = b.dataset.gbody === id ? '' : 'none'; });
+};
+
+// ---------- Overview Panel (Narrative + Next Steps + Roster) ----------
+let activeStepPri = '';
 function renderOverviewPanel() {
   const sharedCount = (account.sharedStash?.tabs || []).reduce((n, t) => n + t.items.length, 0);
+  const sellCount = (advice.cleanup || []).filter(c => c.verdict === 'SELL').length;
+  const moveCount = (advice.cleanup || []).filter(c => c.verdict === 'MOVE').length;
+
+  const briefingHtml = (advice.executiveSummary && advice.executiveSummary.length)
+    ? '<div class="card briefing"><h3>Account Briefing' + (advice.generatedNote ? ' <span class="muted small">' + esc(advice.generatedNote) + '</span>' : '') + '</h3>' +
+      '<ul>' + advice.executiveSummary.map(b => '<li>' + esc(b) + '</li>').join('') + '</ul></div>'
+    : '';
+
+  const steps = advice.nextSteps || [];
+  const stepRows = steps.map((st, idx) => {
+    const skey = 'step:' + (st.id || idx);
+    const done = checkedSet.has(skey);
+    return '<div class="step-row' + (done ? ' done' : '') + '" data-chk-key="' + esc(skey) + '" data-pri="' + esc(st.priority) + '">' +
+      '<input type="checkbox"' + (done ? ' checked' : '') + ' onchange="toggleCheck(\\'' + esc(skey) + '\\')" style="margin-top:3px">' +
+      '<span class="pri pri-' + esc(st.priority) + '">' + esc(st.priority) + '</span>' +
+      '<div style="flex:1"><div style="font-weight:650">' + esc(st.title) +
+        (st.character ? ' <button class="subtab" style="padding:1px 6px;font-size:11px;margin-left:4px" data-open-tab="char-' + esc(st.character) + '">' + esc(st.character) + '</button>' : '') +
+        (st.location ? ' <span class="muted small">· ' + esc(st.location) + '</span>' : '') +
+      '</div><div class="small muted">' + esc(st.detail) + '</div></div></div>';
+  }).join('');
+
+  const stepsHtml = steps.length ? '<div class="card"><h3>Next Steps &amp; Farm Queue <div class="prog-wrap"><span class="small muted" id="st-prog-txt"></span><div class="prog-bar"><div class="prog-fill" id="st-prog-fill"></div></div></div></h3>' +
+    '<div class="stash-toolbar">' +
+      '<div class="subtabs" id="step-ptabs">' +
+        ['','P0','P1','P2','FARM'].map(p => '<button class="subtab' + (p === '' ? ' active' : '') + '" data-pfilter="' + p + '" onclick="setStepPri(\\'' + p + '\\')">' + (p || 'All') + '</button>').join('') +
+      '</div>' +
+      '<label class="small muted" style="margin-left:auto"><input type="checkbox" id="st-hide" onchange="applyStepsFilter()"> Hide completed</label>' +
+    '</div>' +
+    '<div id="steps-list">' + stepRows + '</div></div>' : '';
+
   const diffHtml = diff ? '<div class="card"><h3>Latest Session Diff <span class="muted small">' + esc(diff.previousTimestamp.slice(0,16)) + ' → ' + esc(diff.currentTimestamp.slice(0,16)) + '</span></h3>' +
     '<div class="pills">' +
       '<span class="pill"><b>Gold:</b> ' + (diff.sharedGoldDelta >= 0 ? '+' : '') + fmtGold(diff.sharedGoldDelta) + '</span>' +
@@ -717,6 +950,7 @@ function renderOverviewPanel() {
     const h = ch.resists.hell;
     const anya = ch.quests.filter(q => q.anyaScroll).length;
     const larz = ch.quests.filter(q => q.larzukAvailable).map(q => q.difficulty).join(', ');
+    const cAdv = advice.characterAdvice?.[ch.name];
     return '<div class="char-card" data-open-tab="char-' + esc(ch.name) + '">' +
       '<div class="char-card-top"><span class="char-name">' + esc(ch.name) + '</span><span class="char-cls">L' + ch.level + ' ' + esc(ch.className) + '</span></div>' +
       '<div class="pills">' +
@@ -731,33 +965,64 @@ function renderOverviewPanel() {
         '<b style="color:' + resColor(h.lightning, h.caps.lightning) + '">' + h.lightning + '</b> / ' +
         '<b style="color:' + resColor(h.poison, h.caps.poison) + '">' + h.poison + '</b>' +
         ' · Anya ' + anya + '/3' + (larz ? ' · <span style="color:var(--gold)">Larzuk: ' + esc(larz) + '</span>' : '') +
-      '</div></div>';
+      '</div>' +
+      (cAdv ? '<div class="small muted" style="margin-top:6px">' + esc(cAdv.headline) + '</div>' : '') +
+    '</div>';
   }).join('');
 
   return '<section class="panel active" id="panel-overview">' +
     '<div class="kpi-row">' +
       '<div class="kpi"><div class="lbl">Characters</div><div class="val">' + account.characters.length + '</div></div>' +
-      '<div class="kpi"><div class="lbl">Shared Stash Items</div><div class="val">' + sharedCount + '</div></div>' +
+      '<div class="kpi"><div class="lbl">Shared Stash</div><div class="val">' + sharedCount + ' <span class="small muted">(' + moveCount + 'M · ' + sellCount + 'S)</span></div></div>' +
       '<div class="kpi"><div class="lbl">Shared Gold</div><div class="val">' + fmtGold(account.sharedStash?.gold || 0) + '</div></div>' +
       '<div class="kpi"><div class="lbl">Ready Runewords</div><div class="val">' + runewords.readyNow.length + '</div></div>' +
     '</div>' +
+    briefingHtml +
+    stepsHtml +
     diffHtml +
     '<div class="roster-grid">' + cards + '</div>' +
   '</section>';
 }
 
+window.setStepPri = function(p) {
+  activeStepPri = p;
+  document.querySelectorAll('#step-ptabs .subtab').forEach(b => b.classList.toggle('active', b.dataset.pfilter === p));
+  applyStepsFilter();
+};
+
+window.applyStepsFilter = function() {
+  const hideDone = document.getElementById('st-hide')?.checked;
+  let total = 0, done = 0;
+  document.querySelectorAll('#steps-list .step-row').forEach(row => {
+    const okPri = !activeStepPri || row.dataset.pri === activeStepPri;
+    const isDone = row.classList.contains('done');
+    if (okPri) { total++; if (isDone) done++; }
+    row.style.display = (okPri && (!hideDone || !isDone)) ? '' : 'none';
+  });
+  const pTxt = document.getElementById('st-prog-txt');
+  const pFill = document.getElementById('st-prog-fill');
+  if (pTxt) pTxt.textContent = done + ' / ' + total + ' done';
+  if (pFill) pFill.style.width = (total ? Math.round((done / total) * 100) : 0) + '%';
+};
+
 // ---------- Mount Entire Dashboard ----------
+if (advice.title) {
+  document.title = advice.title;
+  document.querySelector('.brand h1').textContent = advice.title;
+}
 const sharedTotal = (account.sharedStash?.tabs || []).reduce((n, t) => n + t.items.length, 0);
 document.getElementById('hdr-sub').textContent =
+  (advice.subtitle ? advice.subtitle + ' · ' : '') +
   'Synced ' + account.generatedAt.replace('T',' ').slice(0,16) + ' UTC · ' +
   account.characters.length + ' chars · ' + sharedTotal + ' shared items · ' + fmtGold(account.sharedStash?.gold || 0) + ' gold';
 
 const navItems = [
-  ['overview', 'Overview', account.characters.length],
+  ['overview', 'Overview & Plan', (advice.nextSteps || []).length],
   ...account.characters.map(c => ['char-' + c.name, c.name, 'L' + c.level]),
-  ['stash', 'Shared Stash', sharedTotal],
+  ['stash', 'Stash & Cleanup', sharedTotal],
   ['tab6', 'Tab 6 Runes & Gems', (account.sharedStash?.tab6 || []).length],
   ['runewords', 'Runewords', runewords.readyNow.length],
+  ...((advice.guides && advice.guides.length) ? [['guides', 'Build Guides', advice.guides.length]] : []),
 ];
 
 document.getElementById('main-nav').innerHTML = navItems.map(([id, label, badge], i) =>
@@ -765,12 +1030,20 @@ document.getElementById('main-nav').innerHTML = navItems.map(([id, label, badge]
   esc(label) + ' <span class="badge">' + esc(badge) + '</span></button>'
 ).join('');
 
+// Render character + stash panels FIRST so UID_BY_ITEM_ID is populated before Runewords binds base tooltips!
+const charPanelsHtml = account.characters.map(renderCharacterPanel).join('');
+const stashPanelHtml = renderStashPanel();
+const tab6PanelHtml = renderTab6Panel();
+const rwPanelHtml = renderRunewordsPanel();
+const guidesPanelHtml = renderGuidesPanel();
+
 document.getElementById('main-panels').innerHTML =
   renderOverviewPanel() +
-  account.characters.map(renderCharacterPanel).join('') +
-  renderStashPanel() +
-  renderTab6Panel() +
-  renderRunewordsPanel();
+  charPanelsHtml +
+  stashPanelHtml +
+  tab6PanelHtml +
+  rwPanelHtml +
+  guidesPanelHtml;
 
 window.openTab = function(id) {
   document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === 'panel-' + id));
@@ -857,6 +1130,7 @@ document.addEventListener('click', ev => {
   if (!ev.target.closest('.gsearch-wrap')) gRes.classList.remove('open');
 });
 applyStashFilter();
+applyStepsFilter();
 </script>
 </body>
 </html>`;
@@ -867,8 +1141,9 @@ export function writeDashboardHtml(
   account: AccountSnapshot,
   runewords: RunewordReport,
   diff?: SnapshotDiff,
+  userAdvice?: DashboardAdvice,
 ): string {
-  const html = generateDashboardHtml(account, runewords, diff);
+  const html = generateDashboardHtml(account, runewords, diff, userAdvice);
   writeFileSync(outPath, html, 'utf8');
   return outPath;
 }

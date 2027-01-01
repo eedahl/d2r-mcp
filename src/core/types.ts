@@ -186,6 +186,7 @@ export interface AccountSnapshot {
 }
 
 export interface BaseCandidate {
+  id: string;
   name: string;
   baseName: string;
   code: string;
@@ -202,13 +203,62 @@ export interface RunewordMatch {
   name: string;
   runes: string[];
   runeCount: number;
+  reqLevel: number;
   itemTypes: string[];
+  mods: string[];
   status: 'ready_now' | 'need_base' | 'one_rune_away';
   usesCubeUp: boolean;
   cubeNotes: string[];
   missingRune?: string;
   matchingBases: BaseCandidate[];
   larzukBases: BaseCandidate[];
+}
+
+export type CleanupVerdict = 'MOVE' | 'KEEP' | 'CRAFT' | 'SELL';
+
+export interface CleanupItemAdvice {
+  name: string;
+  tab?: number;
+  x?: number;
+  y?: number;
+  verdict: CleanupVerdict;
+  reason: string;
+  target?: string;
+}
+
+export interface NextStepItem {
+  id?: string;
+  priority: 'P0' | 'P1' | 'P2' | 'FARM';
+  title: string;
+  detail: string;
+  character?: string;
+  location?: string;
+}
+
+export interface CharacterAdvice {
+  headline: string;
+  narrative: string;
+  nextSteps?: string[];
+  upgrades?: string[];
+}
+
+export interface BuildGuide {
+  id: string;
+  title: string;
+  subtitle?: string;
+  character?: string;
+  sections: { heading: string; bullets: string[] }[];
+}
+
+export interface DashboardAdvice {
+  title?: string;
+  subtitle?: string;
+  generatedNote?: string;
+  executiveSummary?: string[];
+  nextSteps?: NextStepItem[];
+  characterAdvice?: Record<string, CharacterAdvice>;
+  cleanup?: CleanupItemAdvice[];
+  guides?: BuildGuide[];
 }
 
 export interface RunewordReport {
