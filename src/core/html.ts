@@ -1,5 +1,5 @@
 import { writeFileSync } from 'node:fs';
-import { auditStashOrganization } from './stash-org.js';
+import { auditStashOrganization, syncCleanupWithStashOrg } from './stash-org.js';
 import { resolveDashboardAdvice } from './triage.js';
 import type { AccountSnapshot, DashboardAdvice, RunewordReport, SnapshotDiff } from './types.js';
 
@@ -13,8 +13,12 @@ export function generateDashboardHtml(
   diff?: SnapshotDiff,
   userAdvice?: DashboardAdvice,
 ): string {
-  const advice = resolveDashboardAdvice(account, runewords, userAdvice);
-  const stashOrg = auditStashOrganization(account, advice.cleanup, userAdvice?.stashPolicy);
+  const resolvedAdvice = resolveDashboardAdvice(account, runewords, userAdvice);
+  const stashOrg = auditStashOrganization(account, resolvedAdvice.cleanup, userAdvice?.stashPolicy);
+  const advice = {
+    ...resolvedAdvice,
+    cleanup: syncCleanupWithStashOrg(account, resolvedAdvice.cleanup, stashOrg),
+  };
   const payload = {
     account,
     runewords,

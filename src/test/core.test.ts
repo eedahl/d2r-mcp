@@ -5,7 +5,7 @@ import { generateDashboardHtml } from '../core/html.js';
 import { normalizeName } from '../core/parser.js';
 import { matchRunewords } from '../core/runewords.js';
 import { searchItems } from '../core/search.js';
-import { auditStashOrganization } from '../core/stash-org.js';
+import { auditStashOrganization, syncCleanupWithStashOrg } from '../core/stash-org.js';
 import { resolveDashboardAdvice, resolveLocationTokens } from '../core/triage.js';
 import type { AccountSnapshot, ParsedItem } from '../core/types.js';
 
@@ -297,5 +297,16 @@ describe('d2r-mcp core', () => {
     assert.ok(report.actions.some((a) => a.itemName === 'Mage Plate' && a.toTab === 4));
     assert.ok(report.actions.some((a) => a.itemName === 'Burning Grand Charm' && a.action === 'MOVE_CHAR' && a.toLocation === 'BlizzSorc Personal Stash'));
     assert.ok(report.actions.some((a) => a.itemName === 'Vendor Trash' && a.action === 'VENDOR'));
+
+    const synced = syncCleanupWithStashOrg(acct, [
+      { name: 'Mage Plate', tab: 1, x: 0, y: 0, verdict: 'KEEP', reason: '3os base' },
+      { name: 'Argent Jewel of Freedom', tab: 5, x: 1, y: 0, verdict: 'MOVE', target: 'Old Target', reason: 'Keeper jewel' },
+      { name: 'Vendor Trash', tab: 1, x: 9, y: 0, verdict: 'SELL', reason: 'Low-value unique' },
+    ], report);
+    assert.equal(synced[0].verdict, 'MOVE');
+    assert.equal(synced[0].target, 'Tab 4 · Runeword Bases');
+    assert.equal(synced[1].verdict, 'KEEP');
+    assert.equal(synced[1].target, undefined);
+    assert.equal(synced[2].verdict, 'SELL');
   });
 });

@@ -351,3 +351,41 @@ export function auditStashOrganization(
     duplicateBases,
   };
 }
+
+/**
+ * Keeps Shared Stash cleanup verdicts (`MOVE` / `KEEP` / `CRAFT` / `SELL`) in sync
+ * with the live Stash Organization blueprint so both tabs show identical move targets
+ * and automatically clear `MOVE` back to `KEEP` once an item reaches its home tab.
+ */
+export function syncCleanupWithStashOrg(
+  account: AccountSnapshot,
+  cleanup: CleanupItemAdvice[],
+  org: StashOrgReport,
+): CleanupItemAdvice[] {
+  const itemByLoc = new Map<string, ParsedItem>();
+  for (const t of account.sharedStash?.tabs ?? []) {
+    for (const it of t.items) {
+      itemByLoc.set(`${it.tab ?? t.tab}:${it.x ?? 0}:${it.y ?? 0}`, it);
+    }
+  }
+  const actionById = new Map(org.actions.map((a) => [a.id, a]));
+
+  return cleanup.map((c) => {
+    if (c.tab === undefined || c.x === undefined || c.y === undefined) return c;
+    const it = itemByLoc.get(`${c.tab}:${c.x}:${c.y}`);
+    if (!it) return c;
+    const act = actionById.get(it.id);
+    if (act && (act.action === 'MOVE_CHAR' || act.action === 'MOVE_TAB')) {
+      return {
+        ...c,
+        verdict: 'MOVE',
+        target: act.toLocation,
+      };
+    }
+    if (!act && c.verdict === 'MOVE') {
+      const { target: _drop, ...rest } = c;
+      return { ...rest, verdict: 'KEEP' };
+    }
+    return c;
+  });
+}
