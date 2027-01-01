@@ -90,7 +90,7 @@ function isRunewordBase(item: ParsedItem): boolean {
   return eliteBaseNames.includes(item.baseName.toLowerCase());
 }
 
-function isKeeperSocketJewel(item: ParsedItem): boolean {
+export function isKeeperSocketJewel(item: ParsedItem): boolean {
   if (item.type !== 'jewl') return false;
   if (item.quality === 'unique') return true; // Rainbow Facet
   const blob = item.mods.join(' | ').toLowerCase();

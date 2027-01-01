@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { computeCraftingReadiness } from './core/crafting.js';
 import { diffSnapshots, loadLatestSnapshot, saveSnapshot } from './core/diff.js';
 import { writeDashboardHtml } from './core/html.js';
-import { formatItemLocation, loadAccount } from './core/parser.js';
+import { formatItemLocation, loadAccount, resolveSaveDir } from './core/parser.js';
 import { matchRunewords } from './core/runewords.js';
 import { searchItems } from './core/search.js';
 import { auditStashOrganization } from './core/stash-org.js';
@@ -29,10 +30,12 @@ Usage:
   d2r-mcp char <name> [--save-dir <dir>] [--json]
   d2r-mcp stash [--tab 1-6] [--save-dir <dir>] [--json]
   d2r-mcp stash-audit [--advice <advice.json>] [--save-dir <dir>] [--json]
+  d2r-mcp craft [--save-dir <dir>] [--json]
   d2r-mcp search <query> [--owner <name>] [--save-dir <dir>] [--json]
   d2r-mcp runewords [--near] [--no-cube] [--filter <name>] [--save-dir <dir>] [--json]
   d2r-mcp diff [--save] [--save-dir <dir>] [--snapshot-dir <dir>] [--json]
   d2r-mcp html [--out <file>] [--advice <advice.json>] [--save-dir <dir>]
+  d2r-mcp watch [--out <file>] [--advice <advice.json>] [--interval <sec>] [--save-dir <dir>]
 
 Environment:
   D2R_SAVE_DIR       Path to D2R save directory containing *.d2s & *.d2i
@@ -305,6 +308,131 @@ async function main(): Promise<void> {
     console.log(
       `Stash org: ${org.scorePct}% (${org.inPlaceCount}/${org.totalSharedItems} in place · ${org.misplacedCount} actions · ${org.vendorCount} vendor)`,
     );
+    return;
+  }
+
+  if (cmd === 'craft') {
+    const cr = computeCraftingReadiness(account);
+    if (asJson) {
+      console.log(JSON.stringify(cr, null, 2));
+      return;
+    }
+    console.log(
+      `Batch Crafting Readiness (Junk Jewels: ${cr.junkJewels} · Baal/TZ GC Rerolls: ${cr.gcRerollsNow} from ${cr.nonCraftPGems} non-Amethyst/Ruby PGems)\n`,
+    );
+    for (const r of cr.recipes) {
+      const extra = r.withFlawlessCube > r.readyNow ? ` (+${r.withFlawlessCube - r.readyNow} w/ Flawless cube)` : '';
+      console.log(
+        `  ${r.name.padEnd(24)} ${String(r.readyNow).padStart(3)}${extra.padEnd(22)} | bottleneck: ${r.bottleneck.padEnd(18)} | ${r.breakdown}`,
+      );
+    }
+    const ladder = cr.runeLadder
+      .filter((e) => e.owned > 0 || e.reachableByCubing > 0)
+      .map((e) => (e.owned > 0 ? `${e.rune}x${e.owned}` : `[${e.rune}x${e.reachableByCubing}]`));
+    console.log(`\nHigh-Rune Cube Ladder (Pul -> Zod): highest reachable = ${cr.highestReachableRune}`);
+    console.log(`  ${ladder.join(' -> ') || 'None'}`);
+    return;
+  }
+
+  if (cmd === 'watch') {
+    const outPath = resolve(getFlag(args, '--out') ?? 'dashboard.html');
+    const advicePath = getFlag(args, '--advice');
+    const intervalSec = Math.max(1, Number(getFlag(args, '--interval') ?? '3') || 3);
+    const once = hasFlag(args, '--once');
+    const dir = resolveSaveDir(saveDir);
+
+    const fingerprintDir = (): string => {
+      try {
+        return readdirSync(dir)
+          .filter((f) => /\.(d2s|d2i)$/i.test(f))
+          .sort()
+          .map((f) => {
+            const st = statSync(join(dir, f));
+            return `${f}:${st.size}:${Math.trunc(st.mtimeMs)}`;
+          })
+          .join('|');
+      } catch {
+        return '';
+      }
+    };
+
+    const loadAdviceFile = (): DashboardAdvice | undefined =>
+      advicePath ? (JSON.parse(readFileSync(resolve(advicePath), 'utf8')) as DashboardAdvice) : undefined;
+
+    let prevAccount = account;
+    let prevOrgScore: number | undefined;
+
+    const rebuild = (isInitial: boolean): void => {
+      const ts = new Date().toTimeString().slice(0, 8);
+      const cur = isInitial ? account : loadAccount(saveDir);
+      const advice = loadAdviceFile();
+      const rw = matchRunewords(cur);
+      const baseline = loadLatestSnapshot(snapshotDir);
+      const diff = baseline ? diffSnapshots(baseline, cur) : undefined;
+      writeDashboardHtml(outPath, cur, rw, diff, advice);
+
+      const resolved = resolveDashboardAdvice(cur, rw, advice);
+      const org = auditStashOrganization(cur, resolved.cleanup, advice?.stashPolicy);
+      const scoreDelta =
+        prevOrgScore !== undefined && org.scorePct !== prevOrgScore
+          ? ` (${prevOrgScore}% -> ${org.scorePct}%)`
+          : ` (${org.scorePct}%)`;
+
+      if (isInitial) {
+        console.log(
+          `[${ts}] Watching ${dir} every ${intervalSec}s -> ${outPath} | Stash Org${scoreDelta}, ${org.misplacedCount} actions`,
+        );
+      } else {
+        const liveDiff = diffSnapshots(prevAccount, cur);
+        const notes: string[] = [];
+        if (liveDiff.itemsAdded.length) {
+          notes.push(`+${liveDiff.itemsAdded.length} drops (${liveDiff.itemsAdded.slice(0, 3).map((i) => i.name).join(', ')})`);
+        }
+        if (liveDiff.itemsMoved.length) notes.push(`${liveDiff.itemsMoved.length} moved`);
+        if (liveDiff.itemsRemoved.length) notes.push(`${liveDiff.itemsRemoved.length} sold/removed`);
+        if (liveDiff.characterChanges.length) {
+          notes.push(
+            liveDiff.characterChanges
+              .map((c) => (c.levelDelta ? `${c.name} L${c.newLevel}` : c.name))
+              .join(', '),
+          );
+        }
+        if (liveDiff.tab6Deltas.length) {
+          notes.push(liveDiff.tab6Deltas.slice(0, 3).map((d) => `${d.name} ${d.delta > 0 ? '+' : ''}${d.delta}`).join(', '));
+        }
+        console.log(
+          `[${ts}] Rebuilt dashboard | Stash Org${scoreDelta}${notes.length ? ' | ' + notes.join(' · ') : ''}`,
+        );
+      }
+      prevAccount = cur;
+      prevOrgScore = org.scorePct;
+    };
+
+    let lastFp = fingerprintDir();
+    rebuild(true);
+    if (once) return;
+
+    await new Promise<void>((resolveStop) => {
+      const timer = setInterval(() => {
+        const fp = fingerprintDir();
+        if (fp && fp !== lastFp) {
+          lastFp = fp;
+          try {
+            rebuild(false);
+          } catch (err) {
+            console.error(`[${new Date().toTimeString().slice(0, 8)}] Rebuild skipped (save mid-write?): ${(err as Error).message}`);
+          }
+        }
+      }, intervalSec * 1000);
+
+      const stop = () => {
+        clearInterval(timer);
+        console.log('\nStopped watching D2R saves.');
+        resolveStop();
+      };
+      process.once('SIGINT', stop);
+      process.once('SIGTERM', stop);
+    });
     return;
   }
 

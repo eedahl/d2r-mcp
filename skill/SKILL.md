@@ -13,9 +13,10 @@ Use the `d2r-mcp` MCP tools (or `d2r-mcp` CLI fallback) to read live binary `.d2
    - `d2r_diff_saves` now returns **character level/quest deltas** and **rolled mods + `[ETH]` + `ilvl` on every newly added item**, so inspect those rolls right away before calling extra searches.
 2. **Use `d2r_inspect_character`** before recommending any gear swap, respec, or charm move — always verify:
    - Exact **Strength / Dexterity requirements** against `baseStats` + gear bonuses.
-   - Exact **FCR / FHR / FBR breakpoints** (never drop a character below a key breakpoint silently!).
+   - Exact **FCR / FHR / FBR / IAS breakpoints** (including Weapon Speed Modifier + Fanaticism/BoS/Frenzy IAS frames!).
+   - **`mods` vs `setBonusMods`**: standalone set items keep 2-piece+/full-set bonuses in `setBonusMods` (never treat inactive set bonuses as active gear stats!).
    - Unclaimed **Lam Esen (+5 stats)**, **Anya (+10 All Res)**, **Larzuk sockets**, and **Akara respecs**.
-3. **Use `d2r_get_stash` / `d2r_search_items`** for exact `(tab, x, y)` coordinates and actual rolled defense / socket counts. Tab 6 already filters out `0`-quantity empty stackable slots.
+3. **Use `d2r_get_stash` / `d2r_search_items`** for exact `(tab, x, y)` coordinates, actual rolled defense / socket counts, and Tab 6 **Batch Crafting Readiness + High-Rune Cube Ladder** (`crafting` field). Tab 6 already filters out `0`-quantity empty stackable slots.
 4. **Use `d2r_craftable_runewords`** to check ready-now and 1-rune-away crafts (including 1-tier Horadric Cube upgrades) against owned socketed and Larzuk-eligible bases.
 5. **Use `d2r_audit_stash`** (or `d2r-mcp stash-audit`) whenever the user asks to organize, audit, or enforce their stash — it scores all 5 shared tabs against the 5-Tab + Class-Lockers blueprint (`Inbox & Hot-Swaps`, `Shared Weapons & Shields`, `Shared Armor & Twink Box`, `Runeword Bases`, `Charms, Jewelry & Crafting`), flags tab fill-budget violations and duplicate bases, and emits exact `VENDOR` / `MOVE_CHAR` / `MOVE_TAB` instructions.
 6. **Use `d2r_generate_dashboard`** with an inline `advice` object (or `advicePath`) whenever the user wants a full assessment, stash cleanup, next steps, or leveling guides:

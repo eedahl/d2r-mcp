@@ -10,15 +10,17 @@ Parses live offline `.d2s` character saves and `ModernSharedStashSoftCoreV2.d2i`
 
 - **Full v105 Binary Save Parser:** Characters (including Warlock), skills, exact `gf` attributes, `Woo!` quest flags (Anya scrolls, Lam Esen, Larzuk sockets, Akara respecs), rolled item defenses, socketed children, and non-zero Tab 6 stackables.
 - **Interactive Self-Contained HTML Dashboard (`d2r-mcp html`):**
-  - **True 10×10 Shared Stash Grids (Tabs 1–5):** Every item rendered at its exact `(x, y)` coordinates with true `w×h` footprint, Grid/Cleanup Table toggle, live highlight/dim filtering, and `localStorage`-persisted checkboxes.
-  - **Authentic Diablo II Hover Tooltips:** Floating gold-framed tooltips for **every item** (quality colors, rolled mods, set bonuses, socketed children, coords) AND **every runeword** (exact `'RuneOrder'`, Req Level, complete v105 roll ranges straight from game tables, and live `✓/✗` rune stock checkmarks).
-  - **Interactive Character Paperdolls & Weapon-Swap Awareness:** Equipped gear + live **`W` Weapon Swap**, automatic **`On MF Swap`** detection (so logging out on MF swap never looks like broken Hell resists), Mercenary mini-paperdoll, Hell Resist & FCR/FHR Breakpoint bars, Quest & Larzuk Matrix, and 10×4 Inventory / 10×10 Personal Stash grids.
-  - **33-Rune Ladder (`El #1 → Zod #33`) + Gem Matrix** for Tab 6, plus **Global `/` or `⌘K` Spotlight Search** with 1-click jump & gold pulse.
+  - **True 10×10 Shared Stash Grids (Tabs 1–5) & 5-Tab Organization Enforcement:** Every item rendered at its exact `(x, y)` coordinates with true `w×h` footprint, blueprint-named subtabs (`T1 · Inbox`, `T2 · Weapons`, `T3 · Armor`, `T4 · Bases`, `T5 · Jewelry`), unified `Shared Stash ↔ Stash Org` checkboxes, Grid/Cleanup Table toggle, and live highlight/dim filtering.
+  - **Authentic Diablo II Hover Tooltips:** Floating gold-framed tooltips for **every item** (quality colors, active rolled mods cleanly separated from inactive `setBonusMods`, socketed children, coords) AND **every runeword** (exact `'RuneOrder'`, Req Level, complete v105 roll ranges straight from game tables, and live `✓/✗` rune stock checkmarks).
+  - **Interactive Character Paperdolls, Real IAS Breakpoints & Weapon-Swap Awareness:** Equipped gear + live **`W` Weapon Swap**, automatic **`On MF Swap`** detection, Mercenary mini-paperdoll, Hell Resist + **FCR / FHR / FBR / WSM+Aura IAS Breakpoint bars** (Smite + Fanaticism, Javazon Throw/CS, Assassin Traps + BoS, Barbarian Melee + Frenzy), Quest & Larzuk Matrix, and 10×4 Inventory / 10×10 Personal Stash grids.
+  - **33-Rune Ladder (`El #1 → Zod #33`), Batch Crafting Bench & High-Rune Cube Ladder** for Tab 6 (live Caster Amulet / Blood Gloves / Socket-Cube / GC-reroll counts + Pul→Zod cube-up ladder), plus **Global `/` or `⌘K` Spotlight Search**.
+  - **Live Watch Mode (`d2r-mcp watch`):** Watches your offline save folder (including Syncthing atomic syncs) and auto-rebuilds `dashboard.html` after every run with live drop & Stash Org score deltas.
   - **Smart Stash Cleanup, Live `[[loc:Item]]` Tokens & Advice Drift Audit (`--advice advice.json`):** Built-in heuristic triage (`MOVE / KEEP / CRAFT / SELL`) painted right onto the 10×10 stash tiles, overridable via JSON or MCP with custom executive narratives, `P0/P1/P2/FARM` Next Steps checklists, per-character upgrade plans, and Build/Leveling Guides. Use `[[loc:Skin of the Vipermagi]]` inside advice text or guide tables to auto-resolve live coordinates on every render, and get an automatic audit of any uncurated new drops or orphaned entries!
-- **7-Tool MCP Server (`d2r-mcp serve`):** Ready for GitHub Copilot CLI, Claude Desktop, and VS Code:
+- **8-Tool MCP Server (`d2r-mcp serve`):** Ready for GitHub Copilot CLI, Claude Desktop, and VS Code:
   - `d2r_account_overview` — roster summary, Hell resists, weapon-swap summary (`likelyOnMfSwap`), breakpoints, unclaimed Anya/Larzuk/Respecs, gold, Tab 6 highlights
-  - `d2r_inspect_character` — deep-dive into one character (stats, skills, breakpoints, gear, swap, merc, stash)
-  - `d2r_get_stash` — Shared Tabs 1–5 + Tab 6 non-zero stackables
+  - `d2r_inspect_character` — deep-dive into one character (stats, skills, FCR/FHR/FBR/IAS breakpoints, gear, swap, merc, stash)
+  - `d2r_get_stash` — Shared Tabs 1–5 + Tab 6 non-zero stackables + Batch Crafting Readiness & High-Rune Cube Ladder
+  - `d2r_audit_stash` — scores all 5 shared tabs against the 5-Tab + Class-Lockers blueprint and emits exact `VENDOR` / `MOVE_CHAR` / `MOVE_TAB` actions
   - `d2r_search_items` — cross-account search by name, mod, quality, ethereal, or sockets with exact `(tab, x, y)` coords
   - `d2r_craftable_runewords` — matches Tab 6 runes (+ optional 1-tier cube-up) against owned socketed & Larzuk bases with full v105 stats
   - `d2r_diff_saves` — rich session snapshot & diff (new drops with rolled mods / `[ETH]` / `ilvl`, moved/sold items, new alts, level-ups, completed quests, Tab 6 deltas)
@@ -44,11 +46,13 @@ export D2R_SAVE_DIR="/path/to/Diablo II Resurrected"
 node dist/cli.js overview
 node dist/cli.js char BlizzSorc
 node dist/cli.js stash --tab 6
+node dist/cli.js craft
 node dist/cli.js stash-audit --advice examples/advice.example.json
 node dist/cli.js search "life tap"
 node dist/cli.js runewords --near
 node dist/cli.js diff --save
 node dist/cli.js html --out dashboard.html
+node dist/cli.js watch --out dashboard.html --advice examples/advice.example.json
 ```
 
 ### Custom Narratives, Cleanup Verdicts & Guides (`--advice`)

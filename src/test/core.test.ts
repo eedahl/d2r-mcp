@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { computeCraftingReadiness } from '../core/crafting.js';
 import { diffSnapshots } from '../core/diff.js';
 import { generateDashboardHtml } from '../core/html.js';
+import { computeIasBreakpoints } from '../core/ias.js';
 import { normalizeName } from '../core/parser.js';
 import { matchRunewords } from '../core/runewords.js';
 import { searchItems } from '../core/search.js';
@@ -308,5 +310,93 @@ describe('d2r-mcp core', () => {
     assert.equal(synced[1].verdict, 'KEEP');
     assert.equal(synced[1].target, undefined);
     assert.equal(synced[2].verdict, 'SELL');
+  });
+
+  it('computes accurate D2R IAS breakpoints for Smite + Fanaticism and Javazon Throw', () => {
+    const fleshrender = makeItem({
+      id: 'w1',
+      name: 'Fleshrender',
+      baseName: 'Barbed Club',
+      code: '9sp',
+      type: 'club',
+      kind: 'weapon',
+      slot: 'Weapon',
+      container: 'equipped',
+    });
+    const blackFlail = makeItem({
+      id: 'w2',
+      name: 'Black [Flail]',
+      baseName: 'Flail',
+      code: 'fla',
+      type: 'mace',
+      kind: 'weapon',
+      slot: 'Swap Weapon',
+      container: 'swap',
+      mods: ['+15% Increased Attack Speed'],
+    });
+    const skills = [
+      { id: 97, name: 'Smite', points: 1, tab: 0 },
+      { id: 122, name: 'Fanaticism', points: 20, tab: 1 },
+    ];
+    // 0% IAS with L24 Fanat (36 EIAS) & WSM 0 -> 8f Smite; 65% IAS -> hard-capped 6f Smite
+    const smite0 = computeIasBreakpoints('Paladin', [fleshrender], [blackFlail], skills, 0, 4);
+    assert.equal(smite0.length, 2);
+    assert.equal(smite0[0].frames, 8);
+    assert.equal(smite0[0].nextFrames, 7);
+    assert.equal(smite0[1].frames, 7); // Black Flail WSM -10 + 15% weapon IAS -> 7f
+
+    const smite65 = computeIasBreakpoints('Paladin', [fleshrender], [], skills, 65, 4);
+    assert.equal(smite65[0].frames, 6);
+    assert.equal(smite65[0].nextBp, undefined);
+
+    // Javazon Ceremonial Javelin (WSM -10): 52% IAS -> 10f, next BP 89% (9f)
+    const titans = makeItem({
+      id: 'j1',
+      name: "Titan's Revenge",
+      baseName: 'Ceremonial Javelin',
+      code: 'ama',
+      type: 'ajav',
+      kind: 'weapon',
+      slot: 'Weapon',
+      container: 'equipped',
+    });
+    const jav = computeIasBreakpoints('Amazon', [titans], [], [], 52, 0);
+    assert.equal(jav[0].frames, 10);
+    assert.equal(jav[0].currentBp, 52);
+    assert.equal(jav[0].nextBp, 89);
+    assert.equal(jav[0].nextFrames, 9);
+  });
+
+  it('computes batch crafting readiness and High-Rune cube-up ladder', () => {
+    const acct = makeAccount(
+      [
+        makeItem({ id: 'jj1', name: 'Jewel of Wrath', baseName: 'Jewel', type: 'jewl', mods: ['+5 to Maximum Damage'], tab: 5, x: 7, y: 0 }),
+        makeItem({ id: 'jj2', name: 'Garnet Jewel', baseName: 'Jewel', type: 'jewl', mods: ['Fire Resist +10%'], tab: 5, x: 8, y: 0 }),
+        makeItem({ id: 'jj3', name: 'Ruby Jewel', baseName: 'Jewel', type: 'jewl', mods: ['Fire Resist +12%'], tab: 5, x: 9, y: 0 }),
+        makeItem({ id: 'kj1', name: 'Realgar Jewel of Fervor', baseName: 'Jewel', type: 'jewl', mods: ['+15% Increased Attack Speed'], tab: 5, x: 0, y: 0 }),
+      ],
+      [
+        { code: 'r08', name: 'Ral Rune', qty: 5 },
+        { code: 'r21', name: 'Pul Rune', qty: 2 },
+        { code: 'r22', name: 'Um Rune', qty: 1 },
+        { code: 'r23', name: 'Mal Rune', qty: 1 },
+        { code: 'r24', name: 'Ist Rune', qty: 1 },
+        { code: 'r25', name: 'Gul Rune', qty: 1 },
+      ],
+    );
+    acct.sharedStash!.tab6.push(
+      { code: 'gpv', name: 'Perfect Amethyst', category: 'gem', quantity: 2 },
+      { code: 'gzv', name: 'Flawless Amethyst', category: 'gem', quantity: 3 },
+      { code: 'gpy', name: 'Perfect Topaz', category: 'gem', quantity: 6 },
+    );
+    const cr = computeCraftingReadiness(acct);
+    assert.equal(cr.junkJewels, 3);
+    assert.equal(cr.gcRerollsNow, 2);
+    const casterAmy = cr.recipes.find((r) => r.name === 'Caster Amulet')!;
+    assert.equal(casterAmy.readyNow, 2);
+    assert.equal(casterAmy.withFlawlessCube, 3);
+    // 2 Pul -> 1 Um (+1=2 Um) -> 1 Mal (+1=2 Mal) -> 1 Ist (+1=2 Ist) -> 1 Gul (+1=2 Gul) -> 1 Vex!
+    assert.equal(cr.highestReachableRune, 'Vex');
+    assert.equal(cr.runeLadder.find((e) => e.rune === 'Vex')!.reachableByCubing, 1);
   });
 });

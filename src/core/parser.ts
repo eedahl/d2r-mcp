@@ -8,6 +8,7 @@ import { describeItem } from '../vendor/horadric/describe.js';
 import { GD } from '../vendor/horadric/gamedata.js';
 import { ItemMode, Quality, StorePage, type D2Item } from '../vendor/horadric/item.js';
 import { mercInfo } from '../vendor/horadric/merc.js';
+import { computeIasBreakpoints } from './ias.js';
 import type {
   AccountSnapshot,
   BreakpointSummary,
@@ -115,8 +116,15 @@ function describeParsedItem(
   const socketedItems = it.sockets.map((s) => normalizeName(describeItem(s).name || s.def?.name || s.code));
 
   const mods = desc.lines
-    .filter((l) => l.kind === 'mod' || l.kind === 'setbonus')
+    .filter((l) => l.kind === 'mod')
     .map((l) => normalizeName(l.text));
+
+  const setBonusMods = desc.lines
+    .filter((l) => l.kind === 'setbonus')
+    .map((l) => {
+      const txt = normalizeName(l.text);
+      return l.bonus?.when ? `[${l.bonus.when}] ${txt}` : txt;
+    });
 
   const defense = extractNumber(rawLines, /^Defense:\s*(\d+)/);
   const reqLevel = desc.requiredLevel || extractNumber(rawLines, /^Required Level:\s*(\d+)/);
@@ -146,6 +154,7 @@ function describeParsedItem(
     reqStr,
     reqDex,
     mods,
+    ...(setBonusMods.length > 0 ? { setBonusMods } : {}),
     owner,
     container,
     slot: extra.slot,
@@ -242,7 +251,9 @@ function extractHandStats(items: D2Item[]): {
   let lightning = 0;
   let poison = 0;
   for (const it of items) {
-    const lines = describeItem(it).lines.map((l) => l.text);
+    const lines = describeItem(it)
+      .lines.filter((l) => l.kind === 'mod')
+      .map((l) => l.text);
     for (const l of lines) {
       const mMf = /(\d+)% Better Chance of Getting Magic Items/.exec(l);
       if (mMf) mf += Number(mMf[1]);
@@ -347,21 +358,36 @@ export function loadCharacterFile(filePath: string): ParsedCharacter {
   );
   const mInfo = mercInfo(ch);
 
+  const skills = parseSkills(ch);
+  let classSkillBonus = 0;
+  const clsSkillRe = new RegExp(`\\+(\\d+) to ${ch.className} Skill Levels`, 'i');
+  for (const it of equipped) {
+    for (const m of it.mods) {
+      const mAll = /\+(\d+) to All Skills/i.exec(m);
+      if (mAll) classSkillBonus += Number(mAll[1]);
+      const mCls = clsSkillRe.exec(m);
+      if (mCls) classSkillBonus += Number(mCls[1]);
+    }
+  }
+
   const tables = BREAKPOINTS[ch.className] ?? [];
-  const breakpoints: BreakpointSummary[] = tables.map((tbl) => {
-    const val = tbl.stat === 'fcr' ? cs.fcr : tbl.stat === 'fhr' ? cs.fhr : cs.fbr;
-    const st = breakpointStatus(tbl, val);
-    return {
-      stat: tbl.stat,
-      variant: tbl.variant,
-      value: val,
-      currentBp: tbl.pct[st.index],
-      frames: st.frames,
-      nextBp: st.next?.pct,
-      nextFrames: st.next?.frames,
-      needForNext: st.next?.need,
-    };
-  });
+  const breakpoints: BreakpointSummary[] = [
+    ...tables.map((tbl) => {
+      const val = tbl.stat === 'fcr' ? cs.fcr : tbl.stat === 'fhr' ? cs.fhr : cs.fbr;
+      const st = breakpointStatus(tbl, val);
+      return {
+        stat: tbl.stat,
+        variant: tbl.variant,
+        value: val,
+        currentBp: tbl.pct[st.index],
+        frames: st.frames,
+        nextBp: st.next?.pct,
+        nextFrames: st.next?.frames,
+        needForNext: st.next?.need,
+      };
+    }),
+    ...computeIasBreakpoints(ch.className, equipped, swap, skills, cs.ias, classSkillBonus),
+  ];
 
   const makeRes = (key: 'normal' | 'nightmare' | 'hell') => ({
     fire: cs.fire[key],
@@ -433,7 +459,7 @@ export function loadCharacterFile(filePath: string): ParsedCharacter {
     swapSummary,
     breakpoints,
     quests: parseQuests(ch),
-    skills: parseSkills(ch),
+    skills,
     merc: ch.hasMerc
       ? {
           alive: !ch.merc?.dead,

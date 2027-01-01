@@ -3,6 +3,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { z } from 'zod';
+import { computeCraftingReadiness } from '../core/crafting.js';
 import { diffSnapshots, loadLatestSnapshot, saveSnapshot } from '../core/diff.js';
 import { writeDashboardHtml } from '../core/html.js';
 import { loadAccount } from '../core/parser.js';
@@ -106,7 +107,12 @@ export function createD2rMcpServer(): McpServer {
       if (!st) return jsonResult({ error: 'No shared stash file (.d2i) found in save directory.' });
 
       if (tab === 6) {
-        return jsonResult({ gold: st.gold, mtimeIso: st.mtimeIso, tab6: st.tab6 });
+        return jsonResult({
+          gold: st.gold,
+          mtimeIso: st.mtimeIso,
+          tab6: st.tab6,
+          crafting: computeCraftingReadiness(account),
+        });
       }
       const tabs = st.tabs
         .filter((t) => (tab ? t.tab === tab : true))
@@ -120,6 +126,7 @@ export function createD2rMcpServer(): McpServer {
         gold: st.gold,
         tabs,
         tab6: tab ? undefined : st.tab6,
+        crafting: tab ? undefined : computeCraftingReadiness(account),
       });
     },
   );

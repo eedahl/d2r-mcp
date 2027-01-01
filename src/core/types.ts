@@ -40,6 +40,7 @@ export interface ParsedItem {
   reqStr?: number;
   reqDex?: number;
   mods: string[];
+  setBonusMods?: string[];
   owner: string;
   container: ItemContainer;
   slot?: string;
@@ -68,7 +69,7 @@ export interface DifficultyQuests {
 }
 
 export interface BreakpointSummary {
-  stat: 'fcr' | 'fhr' | 'fbr';
+  stat: 'fcr' | 'fhr' | 'fbr' | 'ias';
   variant?: string;
   value: number;
   currentBp: number;
@@ -305,6 +306,31 @@ export interface StashTabBudget {
   projectedCells: number;
   overBudgetNow: boolean;
   overBudgetProjected: boolean;
+}
+
+export interface CraftingRecipeCount {
+  name: string;
+  formula: string;
+  readyNow: number;
+  withFlawlessCube: number;
+  bottleneck: string;
+  breakdown: string;
+}
+
+export interface RuneLadderEntry {
+  rune: string;
+  runeNumber: number;
+  owned: number;
+  reachableByCubing: number;
+}
+
+export interface CraftingReadiness {
+  junkJewels: number;
+  gcRerollsNow: number;
+  nonCraftPGems: number;
+  recipes: CraftingRecipeCount[];
+  highestReachableRune: string;
+  runeLadder: RuneLadderEntry[];
 }
 
 export interface StashOrgReport {

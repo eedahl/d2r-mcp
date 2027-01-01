@@ -1,4 +1,5 @@
 import { writeFileSync } from 'node:fs';
+import { computeCraftingReadiness } from './crafting.js';
 import { auditStashOrganization, syncCleanupWithStashOrg } from './stash-org.js';
 import { resolveDashboardAdvice } from './triage.js';
 import type { AccountSnapshot, DashboardAdvice, RunewordReport, SnapshotDiff } from './types.js';
@@ -15,6 +16,7 @@ export function generateDashboardHtml(
 ): string {
   const resolvedAdvice = resolveDashboardAdvice(account, runewords, userAdvice);
   const stashOrg = auditStashOrganization(account, resolvedAdvice.cleanup, userAdvice?.stashPolicy);
+  const crafting = computeCraftingReadiness(account);
   const advice = {
     ...resolvedAdvice,
     cleanup: syncCleanupWithStashOrg(account, resolvedAdvice.cleanup, stashOrg),
@@ -25,6 +27,7 @@ export function generateDashboardHtml(
     diff: diff ?? null,
     advice,
     stashOrg,
+    crafting,
   };
 
   return `<!DOCTYPE html>
@@ -300,7 +303,7 @@ code{background:#0e121a;border:1px solid #232a3d;padding:1px 5px;border-radius:4
 <script>
 window.__D2R_DATA__ = ${safeJson(payload)};
 
-const { account, runewords, diff, advice, stashOrg } = window.__D2R_DATA__;
+const { account, runewords, diff, advice, stashOrg, crafting } = window.__D2R_DATA__;
 const LS_KEY = 'd2r_mcp_checked_v2';
 const checkedSet = new Set(JSON.parse(localStorage.getItem(LS_KEY) || '[]'));
 const ITEM_BY_UID = new Map();
@@ -370,6 +373,7 @@ function toggleCheck(key) {
   });
   applyStashFilter();
   applyStepsFilter();
+  applyOrgFilter();
 }
 
 // ---------- Floating Diablo II Tooltip (Items + Runewords) ----------
@@ -384,10 +388,13 @@ function showTip(uid, ev) {
   if (it.reqDex) meta.push('Required Dexterity: ' + it.reqDex);
   if (it.itemLevel) meta.push('Item Level: ' + it.itemLevel);
 
-  const modLines = (it.mods || []).map(m => {
-    const cls = /\\(\\d+ items\\)|Full Set/i.test(m) ? 'tip-set' : 'tip-mod';
-    return '<div class="' + cls + '">' + esc(m) + '</div>';
-  }).join('');
+  const modLines = (it.mods || []).map(m => '<div class="tip-mod">' + esc(m) + '</div>').join('');
+  const setBonusHtml = (it.setBonusMods && it.setBonusMods.length)
+    ? '<div style="margin-top:6px;padding-top:5px;border-top:1px dashed #2a3a2d">' +
+      '<div class="muted" style="font-size:10px;text-transform:uppercase;letter-spacing:.05em;margin-bottom:2px">Set Bonuses (inactive standalone)</div>' +
+      it.setBonusMods.map(m => '<div class="tip-set" style="opacity:.82">' + esc(m) + '</div>').join('') +
+      '</div>'
+    : '';
 
   const sockHtml = it.totalSockets > 0
     ? '<div class="tip-sock">Socketed (' + it.filledSockets + '/' + it.totalSockets + ')' +
@@ -407,6 +414,7 @@ function showTip(uid, ev) {
     modLines +
     (it.ethereal ? '<div class="tip-eth">Ethereal (Cannot be Repaired)</div>' : '') +
     sockHtml +
+    setBonusHtml +
     advHtml +
     '<div class="tip-loc">' + esc(itemLoc(it)) + '</div>';
   tipEl.style.display = 'block';
@@ -694,9 +702,17 @@ function renderStashPanel() {
     const v = itemAdvice(it)?.verdict;
     if (v && vCounts[v] !== undefined) vCounts[v]++;
   }
-  const tabBtns = tabs.map(t =>
-    '<button class="subtab' + (t.tab === activeStashTab ? ' active' : '') + '" data-stab="' + t.tab + '" onclick="setStashTab(' + t.tab + ')">Tab ' + t.tab + ' (' + t.items.length + ')</button>'
-  ).join('') + '<button class="subtab" data-stab="0" onclick="setStashTab(0)">All Tabs (' + allShared.length + ')</button>';
+  const orgTabsByNum = new Map((stashOrg?.tabs || []).map(ot => [ot.tab, ot]));
+  const shortTabName = n => {
+    const t = orgTabsByNum.get(n);
+    if (!t) return 'Tab ' + n;
+    return 'T' + n + ' · ' + t.title.split('&')[0].trim().replace(/^Shared\\s+/i, '');
+  };
+  const tabBtns = tabs.map(t => {
+    const ot = orgTabsByNum.get(t.tab);
+    const tip = ot ? ' title="' + esc(ot.title + ' — ' + ot.role) + '"' : '';
+    return '<button class="subtab' + (t.tab === activeStashTab ? ' active' : '') + '" data-stab="' + t.tab + '"' + tip + ' onclick="setStashTab(' + t.tab + ')">' + esc(shortTabName(t.tab)) + ' (' + t.items.length + ')</button>';
+  }).join('') + '<button class="subtab" data-stab="0" onclick="setStashTab(0)">All Tabs (' + allShared.length + ')</button>';
 
   const verdBtns = [
     ['', 'All Verdicts (' + allShared.length + ')'],
@@ -709,12 +725,16 @@ function renderStashPanel() {
     (val ? '<span class="vbadge v-' + val + '" style="margin-right:4px">' + val[0] + '</span>' : '') + lbl + '</button>'
   ).join('');
 
-  const gridPanels = tabs.map(t =>
-    '<div class="stash-grid-wrap" data-grid-tab="' + t.tab + '" style="' + (t.tab === activeStashTab ? '' : 'display:none') + '">' +
-      '<div class="muted small" style="margin-bottom:6px">Tab ' + t.tab + ' — ' + t.items.length + ' items (Hover for D2 tooltip + Advisor Verdict · Click tile to check off · Corner pips: M=Move, S=Sell, C=Craft, K=Keep)</div>' +
+  const gridPanels = tabs.map(t => {
+    const ot = orgTabsByNum.get(t.tab);
+    const hdr = ot
+      ? 'Tab ' + t.tab + ' · ' + esc(ot.title) + ' — ' + t.items.length + ' items (' + ot.currentCells + '% full · target ≤' + ot.maxFillPct + '%)'
+      : 'Tab ' + t.tab + ' — ' + t.items.length + ' items';
+    return '<div class="stash-grid-wrap" data-grid-tab="' + t.tab + '" style="' + (t.tab === activeStashTab ? '' : 'display:none') + '">' +
+      '<div class="muted small" style="margin-bottom:6px">' + hdr + ' · Hover for D2 tooltip · Click tile to check off (syncs with Stash Org)</div>' +
       renderVisualGrid(t.items, 10, 'sgrid-' + t.tab) +
-    '</div>'
-  ).join('');
+    '</div>';
+  }).join('');
 
   return '<section class="panel" id="panel-stash"><div class="card">' +
     '<div class="stash-toolbar">' +
@@ -848,13 +868,14 @@ function renderStashOrgPanel() {
   ).join('');
 
   const mkRow = (a, prefix) => {
-    const akey = 'org:' + prefix + ':' + a.id + ':' + a.fromLocation;
-    const done = checkedSet.has(akey);
     const uid = UID_BY_ITEM_ID.get(a.id);
+    const linkedItem = uid ? ITEM_BY_UID.get(uid) : null;
+    const akey = linkedItem ? itemKey(linkedItem) : ('org:' + prefix + ':' + a.id + ':' + a.fromLocation);
+    const done = checkedSet.has(akey);
     const badgeCls = a.action === 'VENDOR' ? 'pri-P0' : a.action === 'MOVE_CHAR' ? 'pri-P1' : 'pri-P2';
     const badgeLbl = a.action === 'VENDOR' ? 'VENDOR' : a.action === 'MOVE_CHAR' ? 'MULE' : 'SORT';
     return '<tr class="org-row' + (done ? ' done' : '') + '" data-chk-key="' + esc(akey) + '" data-org-tab="' + (a.fromTab ?? 0) + '" data-org-act="' + esc(a.action) + '">' +
-      '<td><input type="checkbox"' + (done ? ' checked' : '') + ' onchange="toggleCheck(\\'' + esc(akey) + '\\');applyOrgFilter()"></td>' +
+      '<td><input type="checkbox"' + (done ? ' checked' : '') + ' onchange="toggleCheck(\\'' + esc(akey) + '\\')"></td>' +
       '<td><span class="pri ' + badgeCls + '">' + badgeLbl + '</span></td>' +
       '<td><span class="q-' + esc(a.quality) + '"' + (uid ? ' data-tip-uid="' + uid + '" style="cursor:pointer"' : '') + '>' + esc(a.itemName) + '</span> <span class="muted small">(' + a.cells + 'c)</span></td>' +
       '<td><span class="loc-chip">' + esc(a.fromLocation) + '</span></td>' +
@@ -956,8 +977,36 @@ function renderTab6Panel() {
   const specials = t6.filter(e => e.category !== 'rune' && e.category !== 'gem');
   const specHtml = specials.map(s => '<span class="pill"><b>' + esc(s.name) + '</b> ×' + s.quantity + '</span>').join('');
 
+  const craftRows = (crafting?.recipes || []).map(r => {
+    const cubeExtra = r.withFlawlessCube > r.readyNow ? ' <span class="muted small">(+' + (r.withFlawlessCube - r.readyNow) + ' w/ Flawless cube)</span>' : '';
+    const col = r.readyNow >= 5 ? 'var(--good)' : r.readyNow > 0 ? 'var(--gold)' : 'var(--muted)';
+    return '<tr><td><b>' + esc(r.name) + '</b><div class="small muted">' + esc(r.formula) + '</div></td>' +
+      '<td style="color:' + col + ';font-weight:700;white-space:nowrap">' + r.readyNow + cubeExtra + '</td>' +
+      '<td class="small muted">' + esc(r.bottleneck) + '</td>' +
+      '<td class="small muted">' + esc(r.breakdown) + '</td></tr>';
+  }).join('');
+
+  const hrLadder = (crafting?.runeLadder || []).filter(e => e.owned > 0 || e.reachableByCubing > 0).map(e => {
+    const cubeOnly = e.owned === 0 && e.reachableByCubing > 0;
+    return '<div class="rune-tile ' + (e.owned > 0 ? 'owned' : 'empty') + '" style="' + (cubeOnly ? 'border-color:var(--good);opacity:.9' : '') + '">' +
+      '<span class="rune-num">#' + e.runeNumber + '</span>' +
+      '<span class="rune-name">' + esc(e.rune) + '</span>' +
+      '<span class="rune-qty" style="color:' + (e.owned > 0 ? 'var(--gold)' : 'var(--good)') + '">' + (e.owned > 0 ? '×' + e.owned : 'Cube ×' + e.reachableByCubing) + '</span>' +
+      (e.owned > 0 && e.reachableByCubing > e.owned ? '<span class="rune-cube">Up to ×' + e.reachableByCubing + '</span>' : '') +
+    '</div>';
+  }).join('');
+
+  const craftCard = crafting
+    ? '<div class="card"><h3>Batch Crafting Bench <span class="muted small">Junk Jewels in Shared Stash: ' + crafting.junkJewels + ' · Baal/TZ GC Rerolls (non-Amethyst/Ruby PGems): ' + crafting.gcRerollsNow + ' (' + crafting.nonCraftPGems + ' PGems)</span></h3>' +
+      '<table><thead><tr><th>Recipe</th><th>Ready Now</th><th>Bottleneck</th><th>Stock</th></tr></thead><tbody>' + craftRows + '</tbody></table></div>' +
+      '<div class="card"><h3>High-Rune Cube-Up Ladder (Pul #21 → Zod #33) <span class="muted small">Highest reachable if cubing everything up: <b style="color:var(--good)">' + esc(crafting.highestReachableRune) + '</b> (SSF rule: never blindly cube Ist/Mal/Um unless crafting a target runeword!)</span></h3>' +
+      (hrLadder ? '<div class="rune-ladder">' + hrLadder + '</div>' : '<div class="muted small">No Pul+ runes in Tab 6 yet.</div>') +
+      '</div>'
+    : '';
+
   return '<section class="panel" id="panel-tab6">' +
     '<div class="card"><h3>33-Rune Ladder (El #1 → Zod #33)</h3><div class="rune-ladder">' + ladder + '</div></div>' +
+    craftCard +
     '<div class="card"><h3>Gem Matrix</h3><table class="gem-matrix"><thead><tr><th>Gem</th><th>Chipped</th><th>Flawed</th><th>Regular</th><th>Flawless</th><th>Perfect</th></tr></thead><tbody>' + gemRows + '</tbody></table></div>' +
     (specHtml ? '<div class="card"><h3>Keys, Essences, Worldstone Shards &amp; Consumables</h3><div class="pills">' + specHtml + '</div></div>' : '') +
   '</section>';
