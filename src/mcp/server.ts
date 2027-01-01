@@ -251,7 +251,19 @@ export function createD2rMcpServer(): McpServer {
                 title: z.string(),
                 subtitle: z.string().optional(),
                 character: z.string().optional(),
-                sections: z.array(z.object({ heading: z.string(), bullets: z.array(z.string()) })),
+                sections: z.array(
+                  z.object({
+                    heading: z.string(),
+                    note: z.string().optional(),
+                    bullets: z.array(z.string()).optional(),
+                    table: z
+                      .object({
+                        headers: z.array(z.string()),
+                        rows: z.array(z.array(z.string())),
+                      })
+                      .optional(),
+                  }),
+                ),
               }),
             )
             .optional(),

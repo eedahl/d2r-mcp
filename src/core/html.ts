@@ -165,13 +165,15 @@ input[type=search],select{background:#0e121a;color:var(--text);border:1px solid 
 .v-CRAFT{background:#2d1a47;color:#c792ff;border:1px solid #6b3fa0}
 .v-SELL{background:#471619;color:#ff7b7b;border:1px solid #a83238}
 .vbadge{display:inline-block;font-size:10px;font-weight:750;padding:1px 6px;border-radius:4px;letter-spacing:.04em;white-space:nowrap}
-.briefing{border-left:3px solid var(--gold);background:linear-gradient(90deg,rgba(223,184,110,.08),var(--card) 38%)}
-.briefing ul{margin:0;padding-left:18px}
-.briefing li{margin:4px 0;color:#d6dce8}
-.step-row{display:flex;align-items:flex-start;gap:10px;padding:8px 10px;border-bottom:1px solid #202738;border-radius:6px;transition:background .12s}
+.briefing{border-left:3px solid var(--gold);background:linear-gradient(90deg,rgba(223,184,110,.08),var(--card) 38%);padding:16px 20px}
+.briefing ul{margin:6px 0 0;padding-left:18px;display:grid;gap:8px}
+.briefing li{margin:0;color:#dce1ec;line-height:1.62;font-size:13.5px}
+.step-row{display:flex;align-items:flex-start;gap:12px;padding:11px 12px;border-bottom:1px solid #202738;border-radius:7px;transition:background .12s}
 .step-row:hover{background:#1b2233}
 .step-row:last-child{border-bottom:none}
 .step-row.done{opacity:.38;text-decoration:line-through}
+.step-title{font-weight:650;font-size:13.5px;line-height:1.4;margin-bottom:3px}
+.step-detail{font-size:12.5px;color:#aeb7ca;line-height:1.58}
 .pri{font-size:10px;font-weight:800;padding:2px 6px;border-radius:4px;letter-spacing:.04em;flex-shrink:0;margin-top:2px}
 .pri-P0{background:#4a1719;color:#ff8080;border:1px solid #a83238}
 .pri-P1{background:#3d2b10;color:#f5c062;border:1px solid #966b22}
@@ -180,11 +182,24 @@ input[type=search],select{background:#0e121a;color:var(--text);border:1px solid 
 .prog-wrap{display:flex;align-items:center;gap:8px;min-width:140px}
 .prog-bar{flex:1;height:6px;background:#1e2436;border-radius:99px;overflow:hidden}
 .prog-fill{height:100%;background:linear-gradient(90deg,var(--gold-dim),var(--good));transition:width .2s}
-.char-advice{border-left:3px solid var(--gold);background:linear-gradient(90deg,rgba(223,184,110,.07),var(--card) 45%)}
-.char-advice p{margin:4px 0 8px;color:#d5dbe8}
-.char-advice ul{margin:4px 0 0;padding-left:18px;font-size:12.5px}
-.char-advice li{margin:3px 0}
-.guide-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px}
+.char-advice{border-left:3px solid var(--gold);background:linear-gradient(90deg,rgba(223,184,110,.07),var(--card) 45%);padding:16px 20px}
+.char-advice p{margin:6px 0 12px;color:#dce1ec;line-height:1.62;font-size:13.5px}
+.char-advice ul{margin:6px 0 0;padding-left:18px;font-size:13px;display:grid;gap:7px;line-height:1.55}
+.char-advice li{margin:0}
+.guide-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(460px,1fr));gap:14px}
+@media(max-width:600px){.guide-grid{grid-template-columns:1fr}}
+.guide-card{padding:16px 20px}
+.guide-card.wide{grid-column:1 / -1}
+.guide-note{color:#aeb7ca;font-size:13px;line-height:1.58;margin:0 0 12px}
+.guide-list{margin:0;padding-left:18px;display:grid;gap:9px}
+.guide-list li{color:#dce1ec;font-size:13px;line-height:1.6}
+.guide-tbl-wrap{overflow-x:auto;margin-top:6px}
+.guide-tbl th{background:#0f131c;padding:7px 10px}
+.guide-tbl td{padding:8px 10px;line-height:1.48;font-size:12.8px}
+.loc-chip{display:inline-block;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;padding:1px 6px;border-radius:4px;background:#1e1a12;border:1px solid #594626;color:var(--gold);white-space:nowrap}
+.lvl-chip{display:inline-block;font-size:11px;font-weight:700;padding:0 5px;border-radius:4px;background:#192338;border:1px solid #32466e;color:#99bdff;white-space:nowrap}
+.lead{color:#f4f6fb;font-weight:650}
+.arr{color:var(--gold);font-weight:700;padding:0 2px}
 .rw-hover{cursor:help}
 .rw-hover:hover{background:#1f2638}
 #d2tip .tip-rw-runes{font-size:12.5px;color:var(--q-crafted);font-weight:700;margin-bottom:4px;letter-spacing:.02em}
@@ -298,6 +313,20 @@ const ALL_RUNES = [
 function esc(s) {
   return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
+function fmtRich(s, boldLead = false) {
+  let out = esc(s);
+  if (boldLead) {
+    out = out.replace(/^([^:]{2,48}:)(\\s+)/, '<span class="lead">$1</span>$2');
+  }
+  out = out
+    .replace(/\\*\\*([^*]+)\\*\\*/g, '<strong class="lead">$1</strong>')
+    .replace(/\`([^\`]+)\`/g, '<code>$1</code>')
+    .replace(/\\b((?:Shared\\s+)?(?:Tab\\s+\\d+|T\\d+)\\s*(?:\\(\\d+,\\d+(?:\\s*\\/\\s*\\d+,\\d+)*\\)|\\d+,\\d+))\\b/g, '<span class="loc-chip">$1</span>')
+    .replace(/\\b(L\\d+(?:[–-]L?\\d+|\\+)?)\\b/g, '<span class="lvl-chip">$1</span>')
+    .replace(/(\\/(?:players\\s*\\d|p\\d(?:[–-]\\d)?))/gi, '<code>$1</code>')
+    .replace(/→/g, '<span class="arr">→</span>');
+  return out;
+}
 function fmtGold(n) { return Number(n || 0).toLocaleString('en-US'); }
 function resColor(v, cap) { return v >= cap ? 'var(--good)' : v >= 45 ? 'var(--gold)' : v >= 0 ? 'var(--warn)' : 'var(--bad)'; }
 function itemAdvice(it) {
@@ -360,7 +389,7 @@ function showTip(uid, ev) {
 
   const adv = itemAdvice(it);
   const advHtml = adv
-    ? '<div class="tip-advice v-' + esc(adv.verdict) + '"><b>' + esc(adv.verdict) + (adv.target ? ' → ' + esc(adv.target) : '') + ':</b> ' + esc(adv.reason) + '</div>'
+    ? '<div class="tip-advice v-' + esc(adv.verdict) + '"><b>' + esc(adv.verdict) + (adv.target ? ' → ' + esc(adv.target) : '') + ':</b> ' + fmtRich(adv.reason) + '</div>'
     : '';
 
   tipEl.style.borderColor = 'var(--q-' + it.quality + ', var(--gold-dim))';
@@ -492,7 +521,7 @@ function renderItemTable(items, showLoc = true, tableId = '') {
       '<td>' + verdCell + '</td>' +
       '<td><span class="q-' + esc(it.quality) + '">' + esc(it.name) + '</span>' + tags.join('') + '</td>' +
       '<td class="muted small" style="white-space:nowrap">' + esc(showLoc ? itemLoc(it) : (it.slot || '')) + '</td>' +
-      '<td class="small" style="color:#c2c9d8">' + esc(noteText) + '</td></tr>';
+      '<td class="small" style="color:#c2c9d8;line-height:1.5">' + (adv ? fmtRich(noteText) : esc(noteText)) + '</td></tr>';
   }).join('');
   return '<table' + (tableId ? ' id="' + tableId + '"' : '') + '><thead><tr><th></th><th>Verdict</th><th>Item</th><th>' + (showLoc ? 'Location' : 'Slot') + '</th><th>Advisor Note / Key Mods</th></tr></thead><tbody>' +
     (rows || '<tr><td colspan="5" class="muted">None</td></tr>') + '</tbody></table>';
@@ -593,16 +622,16 @@ function renderCharacterPanel(ch) {
 
   const cAdv = advice.characterAdvice?.[ch.name];
   const advCardHtml = cAdv ? '<div class="card char-advice"><h3>Advisor Assessment <span class="muted small">' + esc(cAdv.headline) + '</span></h3>' +
-    '<p>' + esc(cAdv.narrative) + '</p>' +
-    (cAdv.nextSteps && cAdv.nextSteps.length ? '<div class="small" style="color:var(--gold);font-weight:700;margin-top:6px">Next Steps</div><ul>' +
+    '<p>' + fmtRich(cAdv.narrative) + '</p>' +
+    (cAdv.nextSteps && cAdv.nextSteps.length ? '<div class="small" style="color:var(--gold);font-weight:700;margin-top:8px">Next Steps</div><ul>' +
       cAdv.nextSteps.map((s, idx) => {
         const skey = 'cstep:' + ch.name + ':' + idx;
         const done = checkedSet.has(skey);
         return '<li style="list-style:none;margin-left:-14px" class="' + (done ? 'done' : '') + '" data-chk-key="' + esc(skey) + '">' +
-          '<label style="cursor:pointer;display:flex;gap:6px;align-items:flex-start"><input type="checkbox"' + (done ? ' checked' : '') + ' onchange="toggleCheck(\\'' + esc(skey) + '\\')"><span>' + esc(s) + '</span></label></li>';
+          '<label style="cursor:pointer;display:flex;gap:8px;align-items:flex-start"><input type="checkbox"' + (done ? ' checked' : '') + ' onchange="toggleCheck(\\'' + esc(skey) + '\\')" style="margin-top:3px"><span>' + fmtRich(s, true) + '</span></label></li>';
       }).join('') + '</ul>' : '') +
-    (cAdv.upgrades && cAdv.upgrades.length ? '<div class="small" style="color:var(--good);font-weight:700;margin-top:8px">Target Upgrades</div><ul>' +
-      cAdv.upgrades.map(u => '<li>' + esc(u) + '</li>').join('') + '</ul>' : '') +
+    (cAdv.upgrades && cAdv.upgrades.length ? '<div class="small" style="color:var(--good);font-weight:700;margin-top:12px">Target Upgrades</div><ul>' +
+      cAdv.upgrades.map(u => '<li>' + fmtRich(u, true) + '</li>').join('') + '</ul>' : '') +
   '</div>' : '';
 
   return '<section class="panel" id="panel-char-' + esc(ch.name) + '">' +
@@ -885,12 +914,27 @@ function renderGuidesPanel() {
   const bodies = guides.map(g =>
     '<div class="guide-body" data-gbody="' + esc(g.id) + '" style="' + (g.id === activeGuideId ? '' : 'display:none') + '">' +
       '<div class="card briefing"><h3>' + esc(g.title) + (g.character ? ' <button class="subtab" data-open-tab="char-' + esc(g.character) + '">Inspect ' + esc(g.character) + ' →</button>' : '') + '</h3>' +
-        (g.subtitle ? '<div class="muted">' + esc(g.subtitle) + '</div>' : '') +
+        (g.subtitle ? '<div class="guide-note" style="margin-bottom:0">' + fmtRich(g.subtitle) + '</div>' : '') +
       '</div>' +
       '<div class="guide-grid">' +
-        g.sections.map(sec => '<div class="card"><h3>' + esc(sec.heading) + '</h3><ul style="margin:0;padding-left:18px">' +
-          sec.bullets.map(b => '<li style="margin:4px 0;color:#d6dce8">' + esc(b) + '</li>').join('') +
-        '</ul></div>').join('') +
+        g.sections.map(sec => {
+          const hasTable = sec.table && sec.table.rows && sec.table.rows.length > 0;
+          const tblHtml = hasTable
+            ? '<div class="guide-tbl-wrap"><table class="guide-tbl"><thead><tr>' +
+                sec.table.headers.map(h => '<th>' + esc(h) + '</th>').join('') +
+              '</tr></thead><tbody>' +
+                sec.table.rows.map(r => '<tr>' + r.map((cell, ci) => '<td>' + fmtRich(cell, ci === 1) + '</td>').join('') + '</tr>').join('') +
+              '</tbody></table></div>'
+            : '';
+          const bulHtml = sec.bullets && sec.bullets.length
+            ? '<ul class="guide-list"' + (hasTable ? ' style="margin-top:12px"' : '') + '>' +
+                sec.bullets.map(b => '<li>' + fmtRich(b, true) + '</li>').join('') +
+              '</ul>'
+            : '';
+          return '<div class="card guide-card' + (hasTable ? ' wide' : '') + '"><h3>' + esc(sec.heading) + '</h3>' +
+            (sec.note ? '<p class="guide-note">' + fmtRich(sec.note) + '</p>' : '') +
+            tblHtml + bulHtml + '</div>';
+        }).join('') +
       '</div>' +
     '</div>'
   ).join('');
@@ -911,7 +955,7 @@ function renderOverviewPanel() {
 
   const briefingHtml = (advice.executiveSummary && advice.executiveSummary.length)
     ? '<div class="card briefing"><h3>Account Briefing' + (advice.generatedNote ? ' <span class="muted small">' + esc(advice.generatedNote) + '</span>' : '') + '</h3>' +
-      '<ul>' + advice.executiveSummary.map(b => '<li>' + esc(b) + '</li>').join('') + '</ul></div>'
+      '<ul>' + advice.executiveSummary.map(b => '<li>' + fmtRich(b, true) + '</li>').join('') + '</ul></div>'
     : '';
 
   const steps = advice.nextSteps || [];
@@ -919,12 +963,12 @@ function renderOverviewPanel() {
     const skey = 'step:' + (st.id || idx);
     const done = checkedSet.has(skey);
     return '<div class="step-row' + (done ? ' done' : '') + '" data-chk-key="' + esc(skey) + '" data-pri="' + esc(st.priority) + '">' +
-      '<input type="checkbox"' + (done ? ' checked' : '') + ' onchange="toggleCheck(\\'' + esc(skey) + '\\')" style="margin-top:3px">' +
+      '<input type="checkbox"' + (done ? ' checked' : '') + ' onchange="toggleCheck(\\'' + esc(skey) + '\\')" style="margin-top:4px">' +
       '<span class="pri pri-' + esc(st.priority) + '">' + esc(st.priority) + '</span>' +
-      '<div style="flex:1"><div style="font-weight:650">' + esc(st.title) +
-        (st.character ? ' <button class="subtab" style="padding:1px 6px;font-size:11px;margin-left:4px" data-open-tab="char-' + esc(st.character) + '">' + esc(st.character) + '</button>' : '') +
-        (st.location ? ' <span class="muted small">· ' + esc(st.location) + '</span>' : '') +
-      '</div><div class="small muted">' + esc(st.detail) + '</div></div></div>';
+      '<div style="flex:1"><div class="step-title">' + fmtRich(st.title) +
+        (st.character ? ' <button class="subtab" style="padding:1px 7px;font-size:11px;margin-left:6px" data-open-tab="char-' + esc(st.character) + '">' + esc(st.character) + '</button>' : '') +
+        (st.location ? ' <span class="muted small" style="margin-left:4px">' + fmtRich(st.location) + '</span>' : '') +
+      '</div><div class="step-detail">' + fmtRich(st.detail) + '</div></div></div>';
   }).join('');
 
   const stepsHtml = steps.length ? '<div class="card"><h3>Next Steps &amp; Farm Queue <div class="prog-wrap"><span class="small muted" id="st-prog-txt"></span><div class="prog-bar"><div class="prog-fill" id="st-prog-fill"></div></div></div></h3>' +

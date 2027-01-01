@@ -42,8 +42,8 @@ function makeAccount(items: ParsedItem[], runes: { code: string; name: string; q
     saveDir: '/fake/saves',
     characters: [
       {
-        name: 'Adablada',
-        fileName: 'Adablada.d2s',
+        name: 'BlizzSorc',
+        fileName: 'BlizzSorc.d2s',
         mtimeIso: '2026-12-31T12:00:00.000Z',
         version: 105,
         className: 'Sorceress',
@@ -73,7 +73,7 @@ function makeAccount(items: ParsedItem[], runes: { code: string; name: string; q
           },
         ],
         skills: [{ id: 59, name: 'Blizzard', points: 20, tab: 2 }],
-        equipped: [makeItem({ id: 'eq1', name: 'Wizardspike', quality: 'unique', owner: 'Adablada', container: 'equipped', slot: 'Weapon' })],
+        equipped: [makeItem({ id: 'eq1', name: 'Wizardspike', quality: 'unique', owner: 'BlizzSorc', container: 'equipped', slot: 'Weapon' })],
         swap: [],
         inventory: [],
         cube: [],
@@ -165,7 +165,7 @@ describe('d2r-mcp core', () => {
     );
     curr.characters[0].level = 81;
     curr.characters[0].personalStash.push(
-      makeItem({ id: 'm1', name: 'Bonesnap', quality: 'unique', owner: 'Adablada', container: 'personal_stash', tab: undefined }),
+      makeItem({ id: 'm1', name: 'Bonesnap', quality: 'unique', owner: 'BlizzSorc', container: 'personal_stash', tab: undefined }),
     );
     curr.sharedStash!.gold = 1250000;
 
@@ -187,14 +187,14 @@ describe('d2r-mcp core', () => {
     const rw = matchRunewords(acct);
     const html = generateDashboardHtml(acct, rw, undefined, {
       executiveSummary: ['Test narrative bullet'],
-      nextSteps: [{ priority: 'P0', title: 'Claim Hell Anya', detail: '+10 All Res', character: 'Adablada' }],
-      cleanup: [{ name: 'Bonesnap', tab: 1, x: 2, y: 3, verdict: 'MOVE', target: 'Hork', reason: 'Twink weapon' }],
-      guides: [{ id: 'barb', title: 'Hork Guide', sections: [{ heading: 'Leveling', bullets: ['Use Bonesnap at L24'] }] }],
+      nextSteps: [{ priority: 'P0', title: 'Claim Hell Anya', detail: '+10 All Res', character: 'BlizzSorc' }],
+      cleanup: [{ name: 'Bonesnap', tab: 1, x: 2, y: 3, verdict: 'MOVE', target: 'TravBarb', reason: 'Twink weapon' }],
+      guides: [{ id: 'barb', title: 'Trav Barb Guide', sections: [{ heading: 'Leveling', bullets: ['Use Bonesnap at L24'] }] }],
     });
     assert.ok(html.includes('<!DOCTYPE html>'));
-    assert.ok(html.includes('Adablada'));
+    assert.ok(html.includes('BlizzSorc'));
     assert.ok(html.includes('Test narrative bullet'));
-    assert.ok(html.includes('Hork Guide'));
+    assert.ok(html.includes('Trav Barb Guide'));
     const m = html.match(/<script>([\s\S]*?)<\/script>/);
     assert.ok(m, 'script tag present');
     new Function(m[1]);

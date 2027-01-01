@@ -7,17 +7,35 @@
   "bin": {
     "d2r-mcp": "dist/cli.js"
   },
+  "files": [
+    "dist",
+    "skill",
+    "examples",
+    "README.md",
+    "LICENSE"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/eedahl/d2r-mcp.git"
+  },
+  "homepage": "https://github.com/eedahl/d2r-mcp#readme",
+  "bugs": {
+    "url": "https://github.com/eedahl/d2r-mcp/issues"
+  },
   "scripts": {
     "build": "tsc && node scripts/copy-data.mjs",
+    "prepack": "npm run build",
     "dev": "tsx src/cli.ts",
     "test": "npm run build && node --test dist/test/*.test.js",
     "typecheck": "tsc --noEmit"
   },
   "keywords": [
     "diablo-2",
+    "diablo-2-resurrected",
     "d2r",
     "reign-of-the-warlock",
     "mcp",
+    "mcp-server",
     "save-parser",
     "cli"
   ],

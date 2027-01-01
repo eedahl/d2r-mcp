@@ -242,12 +242,19 @@ export interface CharacterAdvice {
   upgrades?: string[];
 }
 
+export interface BuildGuideSection {
+  heading: string;
+  note?: string;
+  bullets?: string[];
+  table?: { headers: string[]; rows: string[][] };
+}
+
 export interface BuildGuide {
   id: string;
   title: string;
   subtitle?: string;
   character?: string;
-  sections: { heading: string; bullets: string[] }[];
+  sections: BuildGuideSection[];
 }
 
 export interface DashboardAdvice {

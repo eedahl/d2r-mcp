@@ -1,0 +1,80 @@
+{
+  "title": "Sanctuary Account Command Center",
+  "subtitle": "Offline SSF · Reign of the Warlock (v105)",
+  "generatedNote": "Example Advisor Overlay",
+  "executiveSummary": [
+    "BlizzSorc (L80) is your primary Hell Mephisto & Ancient Tunnels MF engine — target 105% FCR next.",
+    "Save your spare Stone of Jordan for a guaranteed Hell D-Clone Annihilus once your Smiter has Life Tap charges."
+  ],
+  "nextSteps": [
+    {
+      "id": "claim-anya",
+      "priority": "P0",
+      "title": "Claim Hell Anya Scroll (+10 All Res)",
+      "detail": "Quick permanent resistance boost before pushing Terror Zones.",
+      "character": "BlizzSorc",
+      "location": "Act 5 Frozen River -> Malah"
+    },
+    {
+      "id": "farm-cows",
+      "priority": "FARM",
+      "title": "Farm /players 3 Hell Cows for High Runes & Bases",
+      "detail": "Look for 4os Monarch, Eth 4os Elite Polearms, and Vex/Ohm/Lo runes."
+    }
+  ],
+  "characterAdvice": {
+    "BlizzSorc": {
+      "headline": "Primary MF Farmer (63% FCR cleared — pushing toward 105% FCR)",
+      "narrative": "Strong Cold mastery and safe moat-trick Mephisto clear. Prioritize Fire and Lightning resists via small charms or Vipermagi.",
+      "nextSteps": [
+        "Slay Hell Shenk for an unused Larzuk socket quest.",
+        "Roll a 35% FCR Spirit Monarch to unlock the 105% FCR Teleport breakpoint."
+      ],
+      "upgrades": [
+        "Harlequin Crest (Shako)",
+        "Skin of the Vipermagi",
+        "Call to Arms (Amn+Ral+Mal+Ist+Ohm) on swap"
+      ]
+    }
+  },
+  "cleanup": [
+    {
+      "name": "Bonesnap",
+      "tab": 1,
+      "x": 0,
+      "y": 0,
+      "verdict": "MOVE",
+      "target": "TravBarb",
+      "reason": "Top-tier L24-L45 leveling maul for melee alts."
+    },
+    {
+      "name": "Venom Ward",
+      "tab": 1,
+      "x": 2,
+      "y": 0,
+      "verdict": "SELL",
+      "reason": "Outclassed low-tier unique; free up 6 stash squares."
+    }
+  ],
+  "guides": [
+    {
+      "id": "starter-twink",
+      "title": "Offline Starter Twink Kit (L1-29)",
+      "subtitle": "Fast /players 8 Normal power-leveling checklist.",
+      "sections": [
+        {
+          "heading": "Universal L1-L29 Twink Box",
+          "note": "Drop these into shared stash to breeze through Normal on /players 8.",
+          "table": {
+            "headers": ["Level", "Item", "Location", "Why It Carries"],
+            "rows": [
+              ["L9", "Bloodfist", "T3 (2,2)", "+10% IAS, +30% FHR, +40 Life — best leveling gloves in D2."],
+              ["L17", "Stealth (Tal+Eth)", "T1 (0,4)", "+25% FRW, +25% FCR, +25% FHR armor."],
+              ["L25", "Spirit (Tal+Thul+Ort+Amn)", "T2 (1,0)", "+2 All Skills, +25-35% FCR, +55% FHR caster weapon."]
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
