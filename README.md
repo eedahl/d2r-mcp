@@ -44,6 +44,7 @@ export D2R_SAVE_DIR="/path/to/Diablo II Resurrected"
 node dist/cli.js overview
 node dist/cli.js char BlizzSorc
 node dist/cli.js stash --tab 6
+node dist/cli.js stash-audit --advice examples/advice.example.json
 node dist/cli.js search "life tap"
 node dist/cli.js runewords --near
 node dist/cli.js diff --save

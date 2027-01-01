@@ -266,6 +266,62 @@ export interface BuildGuide {
   sections: BuildGuideSection[];
 }
 
+export interface StashTabRule {
+  tab: number;
+  title: string;
+  role: string;
+  maxFillPct: number;
+}
+
+export interface StashPolicy {
+  tabs?: StashTabRule[];
+  classLockers?: Record<string, string>;
+  hotSwaps?: string[];
+  pinToTab?: Record<string, number>;
+  maxCraftJewels?: number;
+}
+
+export interface StashOrgAction {
+  id: string;
+  itemName: string;
+  quality: ParsedItem['quality'];
+  cells: number;
+  fromLocation: string;
+  fromTab: number | null;
+  toLocation: string;
+  toTab: number | null;
+  action: 'MOVE_TAB' | 'MOVE_CHAR' | 'VENDOR';
+  reason: string;
+}
+
+export interface StashTabBudget {
+  tab: number;
+  title: string;
+  role: string;
+  maxFillPct: number;
+  currentItems: number;
+  currentCells: number;
+  projectedItems: number;
+  projectedCells: number;
+  overBudgetNow: boolean;
+  overBudgetProjected: boolean;
+}
+
+export interface StashOrgReport {
+  totalSharedItems: number;
+  inPlaceCount: number;
+  misplacedCount: number;
+  vendorCount: number;
+  scorePct: number;
+  craftJewelCount: number;
+  maxCraftJewels: number;
+  classLockers: Record<string, string>;
+  tabs: StashTabBudget[];
+  actions: StashOrgAction[];
+  personalSuggestions: StashOrgAction[];
+  duplicateBases: string[];
+}
+
 export interface DashboardAdvice {
   title?: string;
   subtitle?: string;
@@ -275,6 +331,7 @@ export interface DashboardAdvice {
   characterAdvice?: Record<string, CharacterAdvice>;
   cleanup?: CleanupItemAdvice[];
   guides?: BuildGuide[];
+  stashPolicy?: StashPolicy;
 }
 
 export interface RunewordReport {

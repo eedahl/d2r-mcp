@@ -6,6 +6,7 @@ import { writeDashboardHtml } from './core/html.js';
 import { formatItemLocation, loadAccount } from './core/parser.js';
 import { matchRunewords } from './core/runewords.js';
 import { searchItems } from './core/search.js';
+import { auditStashOrganization } from './core/stash-org.js';
 import { resolveDashboardAdvice } from './core/triage.js';
 import type { DashboardAdvice } from './core/types.js';
 import { startMcpServer } from './mcp/server.js';
@@ -27,6 +28,7 @@ Usage:
   d2r-mcp overview [--save-dir <dir>] [--json]
   d2r-mcp char <name> [--save-dir <dir>] [--json]
   d2r-mcp stash [--tab 1-6] [--save-dir <dir>] [--json]
+  d2r-mcp stash-audit [--advice <advice.json>] [--save-dir <dir>] [--json]
   d2r-mcp search <query> [--owner <name>] [--save-dir <dir>] [--json]
   d2r-mcp runewords [--near] [--no-cube] [--filter <name>] [--save-dir <dir>] [--json]
   d2r-mcp diff [--save] [--save-dir <dir>] [--snapshot-dir <dir>] [--json]
@@ -229,6 +231,49 @@ async function main(): Promise<void> {
     return;
   }
 
+  if (cmd === 'stash-audit') {
+    const advicePath = getFlag(args, '--advice');
+    const advice: DashboardAdvice | undefined = advicePath
+      ? (JSON.parse(readFileSync(resolve(advicePath), 'utf8')) as DashboardAdvice)
+      : undefined;
+    const rw = matchRunewords(account);
+    const resolved = resolveDashboardAdvice(account, rw, advice);
+    const report = auditStashOrganization(account, resolved.cleanup, advice?.stashPolicy);
+    if (asJson) {
+      console.log(JSON.stringify(report, null, 2));
+      return;
+    }
+    console.log(
+      `Stash Organization Score: ${report.scorePct}% (${report.inPlaceCount}/${report.totalSharedItems} in home tab · ${report.misplacedCount} actions, ${report.vendorCount} vendor · Craft Jewels: ${report.craftJewelCount}/${report.maxCraftJewels})`,
+    );
+    console.log('\n5-Tab Blueprint & Fill Budgets:');
+    for (const t of report.tabs) {
+      const warnNow = t.overBudgetNow ? ' [OVER]' : '';
+      const warnProj = t.overBudgetProjected ? ' [STILL OVER]' : '';
+      console.log(
+        `  T${t.tab} ${t.title.padEnd(32)} Now: ${String(t.currentCells).padStart(2)}% (${t.currentItems})${warnNow}  ->  After: ${String(t.projectedCells).padStart(2)}% (${t.projectedItems}) [max ${t.maxFillPct}%]${warnProj}`,
+      );
+    }
+    if (report.duplicateBases.length) {
+      console.log(`\nDuplicate Bases: ${report.duplicateBases.join(' | ')}`);
+    }
+    if (report.actions.length) {
+      console.log(`\nEnforcement Actions (${report.actions.length}):`);
+      for (const a of report.actions) {
+        console.log(`  [${a.action.padEnd(9)}] ${a.itemName} @ ${a.fromLocation} -> ${a.toLocation} (${a.reason})`);
+      }
+    } else {
+      console.log('\n100% organized — zero misplaced items!');
+    }
+    if (report.personalSuggestions.length) {
+      console.log(`\nOptional Personal Stash Base Consolidation (${report.personalSuggestions.length}):`);
+      for (const p of report.personalSuggestions) {
+        console.log(`  [MOVE_TAB ] ${p.itemName} @ ${p.fromLocation} -> ${p.toLocation}`);
+      }
+    }
+    return;
+  }
+
   if (cmd === 'html') {
     const outPath = resolve(getFlag(args, '--out') ?? 'dashboard.html');
     const advicePath = getFlag(args, '--advice');
@@ -240,8 +285,9 @@ async function main(): Promise<void> {
     const diff = prev ? diffSnapshots(prev, account) : undefined;
     writeDashboardHtml(outPath, account, rw, diff, advice);
     console.log(`Wrote self-contained HTML dashboard: ${outPath}`);
+    const resolved = resolveDashboardAdvice(account, rw, advice);
     if (advice) {
-      const { audit } = resolveDashboardAdvice(account, rw, advice);
+      const { audit } = resolved;
       console.log(
         `Advice audit: ${audit.curatedCount}/${audit.totalSharedItems} curated · ${audit.heuristicCount} uncurated · ${audit.orphanedCleanupEntries.length} orphaned · ${audit.unresolvedTokens.length} unresolved [[loc:...]] tokens`,
       );
@@ -255,6 +301,10 @@ async function main(): Promise<void> {
         console.log('  Unresolved [[loc:...]] tokens:', audit.unresolvedTokens.join(', '));
       }
     }
+    const org = auditStashOrganization(account, resolved.cleanup, advice?.stashPolicy);
+    console.log(
+      `Stash org: ${org.scorePct}% (${org.inPlaceCount}/${org.totalSharedItems} in place · ${org.misplacedCount} actions · ${org.vendorCount} vendor)`,
+    );
     return;
   }
 

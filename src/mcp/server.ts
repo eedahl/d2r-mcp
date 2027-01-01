@@ -8,6 +8,7 @@ import { writeDashboardHtml } from '../core/html.js';
 import { loadAccount } from '../core/parser.js';
 import { matchRunewords } from '../core/runewords.js';
 import { searchItems } from '../core/search.js';
+import { auditStashOrganization } from '../core/stash-org.js';
 import { resolveDashboardAdvice } from '../core/triage.js';
 import type { DashboardAdvice } from '../core/types.js';
 
@@ -284,7 +285,8 @@ export function createD2rMcpServer(): McpServer {
         (advice as DashboardAdvice | undefined) ??
         (advicePath ? (JSON.parse(readFileSync(resolve(advicePath), 'utf8')) as DashboardAdvice) : undefined);
       const out = writeDashboardHtml(resolve(outputPath), account, runewords, diff, loadedAdvice);
-      const { audit } = resolveDashboardAdvice(account, runewords, loadedAdvice);
+      const { audit, cleanup } = resolveDashboardAdvice(account, runewords, loadedAdvice);
+      const stashOrg = auditStashOrganization(account, cleanup, loadedAdvice?.stashPolicy);
       return jsonResult({
         outputPath: out,
         characters: account.characters.length,
@@ -292,7 +294,32 @@ export function createD2rMcpServer(): McpServer {
         readyRunewords: runewords.readyNow.length,
         hasCustomAdvice: Boolean(loadedAdvice),
         adviceAudit: loadedAdvice ? audit : undefined,
+        stashOrgSummary: {
+          scorePct: stashOrg.scorePct,
+          inPlaceCount: stashOrg.inPlaceCount,
+          misplacedCount: stashOrg.misplacedCount,
+          vendorCount: stashOrg.vendorCount,
+        },
       });
+    },
+  );
+
+  server.tool(
+    'd2r_audit_stash',
+    'Audit and enforce 5-tab shared stash + class-locker organization policy against live saves, returning an Organization Score, per-tab fill budgets, and exact MOVE/VENDOR enforcement actions.',
+    {
+      advicePath: z.string().optional().describe('Optional path to a DashboardAdvice JSON file containing cleanup verdicts and custom stashPolicy'),
+      saveDir: z.string().optional(),
+    },
+    async ({ advicePath, saveDir }) => {
+      const account = loadAccount(saveDir);
+      const runewords = matchRunewords(account);
+      const loadedAdvice: DashboardAdvice | undefined = advicePath
+        ? (JSON.parse(readFileSync(resolve(advicePath), 'utf8')) as DashboardAdvice)
+        : undefined;
+      const { cleanup } = resolveDashboardAdvice(account, runewords, loadedAdvice);
+      const report = auditStashOrganization(account, cleanup, loadedAdvice?.stashPolicy);
+      return jsonResult(report);
     },
   );
 

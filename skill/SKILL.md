@@ -17,7 +17,8 @@ Use the `d2r-mcp` MCP tools (or `d2r-mcp` CLI fallback) to read live binary `.d2
    - Unclaimed **Lam Esen (+5 stats)**, **Anya (+10 All Res)**, **Larzuk sockets**, and **Akara respecs**.
 3. **Use `d2r_get_stash` / `d2r_search_items`** for exact `(tab, x, y)` coordinates and actual rolled defense / socket counts. Tab 6 already filters out `0`-quantity empty stackable slots.
 4. **Use `d2r_craftable_runewords`** to check ready-now and 1-rune-away crafts (including 1-tier Horadric Cube upgrades) against owned socketed and Larzuk-eligible bases.
-5. **Use `d2r_generate_dashboard`** with an inline `advice` object (or `advicePath`) whenever the user wants a full assessment, stash cleanup, next steps, or leveling guides:
+5. **Use `d2r_audit_stash`** (or `d2r-mcp stash-audit`) whenever the user asks to organize, audit, or enforce their stash — it scores all 5 shared tabs against the 5-Tab + Class-Lockers blueprint (`Inbox & Hot-Swaps`, `Shared Weapons & Shields`, `Shared Armor & Twink Box`, `Runeword Bases`, `Charms, Jewelry & Crafting`), flags tab fill-budget violations and duplicate bases, and emits exact `VENDOR` / `MOVE_CHAR` / `MOVE_TAB` instructions.
+6. **Use `d2r_generate_dashboard`** with an inline `advice` object (or `advicePath`) whenever the user wants a full assessment, stash cleanup, next steps, or leveling guides:
    - Prefer dynamic **`[[loc:Item Name]]`** tokens inside `advice.json` (narratives, next steps, and Build Guide tables) so coordinates auto-resolve to live locations (`T1 (5,0)`, `Hork Stash`, etc.) on every render and never drift when items are muled or reorganized.
    - Always inspect the returned **`adviceAudit`** (`uncuratedItems`, `orphanedCleanupEntries`, `unresolvedTokens`) after generating a dashboard so new drops never silently fall back to generic heuristics!
 

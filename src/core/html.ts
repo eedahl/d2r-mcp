@@ -1,4 +1,5 @@
 import { writeFileSync } from 'node:fs';
+import { auditStashOrganization } from './stash-org.js';
 import { resolveDashboardAdvice } from './triage.js';
 import type { AccountSnapshot, DashboardAdvice, RunewordReport, SnapshotDiff } from './types.js';
 
@@ -13,11 +14,13 @@ export function generateDashboardHtml(
   userAdvice?: DashboardAdvice,
 ): string {
   const advice = resolveDashboardAdvice(account, runewords, userAdvice);
+  const stashOrg = auditStashOrganization(account, advice.cleanup, userAdvice?.stashPolicy);
   const payload = {
     account,
     runewords,
     diff: diff ?? null,
     advice,
+    stashOrg,
   };
 
   return `<!DOCTYPE html>
@@ -293,7 +296,7 @@ code{background:#0e121a;border:1px solid #232a3d;padding:1px 5px;border-radius:4
 <script>
 window.__D2R_DATA__ = ${safeJson(payload)};
 
-const { account, runewords, diff, advice } = window.__D2R_DATA__;
+const { account, runewords, diff, advice, stashOrg } = window.__D2R_DATA__;
 const LS_KEY = 'd2r_mcp_checked_v2';
 const checkedSet = new Set(JSON.parse(localStorage.getItem(LS_KEY) || '[]'));
 const ITEM_BY_UID = new Map();
@@ -816,6 +819,99 @@ window.applyStashFilter = function() {
   if (pFill) pFill.style.width = (totalScope ? Math.round((doneScope / totalScope) * 100) : 0) + '%';
 };
 
+// ---------- Stash Organization & Enforcement Panel ----------
+let activeOrgTab = 0;
+function renderStashOrgPanel() {
+  const org = stashOrg;
+  if (!org) return '';
+  const scoreColor = org.scorePct >= 90 ? 'var(--good)' : org.scorePct >= 65 ? 'var(--gold)' : 'var(--warn)';
+  const tabCards = org.tabs.map(t => {
+    const curCol = t.overBudgetNow ? 'var(--bad)' : 'var(--gold)';
+    const projCol = t.overBudgetProjected ? 'var(--warn)' : 'var(--good)';
+    return '<div class="card" style="margin-bottom:0">' +
+      '<h3 style="margin-bottom:6px">Tab ' + t.tab + ' · ' + esc(t.title) + ' <span class="muted small">Target ≤' + t.maxFillPct + '%</span></h3>' +
+      '<div class="small muted" style="margin-bottom:10px">' + esc(t.role) + '</div>' +
+      '<div class="small" style="display:flex;justify-content:space-between;margin-bottom:4px">' +
+        '<span>Now: <b style="color:' + curCol + '">' + t.currentCells + '%</b> (' + t.currentItems + ' items)</span>' +
+        '<span>After sort: <b style="color:' + projCol + '">' + t.projectedCells + '%</b> (' + t.projectedItems + ' items)</span>' +
+      '</div>' +
+      '<div class="prog-bar" style="width:100%;height:7px"><div class="prog-fill" style="width:' + Math.min(100, t.currentCells) + '%;background:' + curCol + '"></div></div>' +
+    '</div>';
+  }).join('');
+
+  const lockerPills = Object.entries(org.classLockers || {}).map(([cls, ch]) =>
+    '<span class="pill"><b>' + esc(cls) + '</b> → ' + esc(ch) + ' Personal</span>'
+  ).join('');
+
+  const mkRow = (a, prefix) => {
+    const akey = 'org:' + prefix + ':' + a.id + ':' + a.fromLocation;
+    const done = checkedSet.has(akey);
+    const uid = UID_BY_ITEM_ID.get(a.id);
+    const badgeCls = a.action === 'VENDOR' ? 'pri-P0' : a.action === 'MOVE_CHAR' ? 'pri-P1' : 'pri-P2';
+    const badgeLbl = a.action === 'VENDOR' ? 'VENDOR' : a.action === 'MOVE_CHAR' ? 'MULE' : 'SORT';
+    return '<tr class="org-row' + (done ? ' done' : '') + '" data-chk-key="' + esc(akey) + '" data-org-tab="' + (a.fromTab ?? 0) + '" data-org-act="' + esc(a.action) + '">' +
+      '<td><input type="checkbox"' + (done ? ' checked' : '') + ' onchange="toggleCheck(\\'' + esc(akey) + '\\');applyOrgFilter()"></td>' +
+      '<td><span class="pri ' + badgeCls + '">' + badgeLbl + '</span></td>' +
+      '<td><span class="q-' + esc(a.quality) + '"' + (uid ? ' data-tip-uid="' + uid + '" style="cursor:pointer"' : '') + '>' + esc(a.itemName) + '</span> <span class="muted small">(' + a.cells + 'c)</span></td>' +
+      '<td><span class="loc-chip">' + esc(a.fromLocation) + '</span></td>' +
+      '<td><span class="arr">→</span> <b>' + esc(a.toLocation) + '</b></td>' +
+      '<td class="small muted">' + esc(a.reason) + '</td></tr>';
+  };
+
+  const actionRows = org.actions.map(a => mkRow(a, 'sh')).join('');
+  const persRows = (org.personalSuggestions || []).map(a => mkRow(a, 'ps')).join('');
+
+  return '<section class="panel" id="panel-stash-org">' +
+    '<div class="kpi-row">' +
+      '<div class="kpi"><div class="lbl">Org Score</div><div class="val" style="color:' + scoreColor + '">' + org.scorePct + '%</div></div>' +
+      '<div class="kpi"><div class="lbl">In Home Tab</div><div class="val">' + org.inPlaceCount + ' / ' + org.totalSharedItems + '</div></div>' +
+      '<div class="kpi"><div class="lbl">Moves / Vendors</div><div class="val">' + org.misplacedCount + ' <span class="small muted">(' + org.vendorCount + ' vendor)</span></div></div>' +
+      '<div class="kpi"><div class="lbl">Craft Jewels (T5)</div><div class="val">' + org.craftJewelCount + ' <span class="small muted">/ ' + org.maxCraftJewels + ' cap</span></div></div>' +
+    '</div>' +
+    '<div class="card"><h3>5-Tab Shared Stash Blueprint <span class="muted small">Run <code>d2r-mcp stash-audit</code> anytime to enforce</span></h3>' +
+      '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px">' + tabCards + '</div>' +
+      (lockerPills ? '<div class="pills" style="margin-top:12px"><span class="small muted" style="align-self:center;margin-right:4px">Class Lockers:</span>' + lockerPills + '</div>' : '') +
+      (org.duplicateBases && org.duplicateBases.length ? '<div class="small" style="margin-top:8px;color:var(--warn)"><b>Duplicate Bases:</b> ' + esc(org.duplicateBases.join(' · ')) + '</div>' : '') +
+    '</div>' +
+    '<div class="card"><h3>Enforcement Checklist (' + org.actions.length + ' actions) <div class="prog-wrap"><span class="small muted" id="org-prog-txt"></span><div class="prog-bar"><div class="prog-fill" id="org-prog-fill"></div></div></div></h3>' +
+      '<div class="stash-toolbar">' +
+        '<div class="subtabs" id="org-tab-btns">' +
+          [0,1,2,3,4,5].map(t => '<button class="subtab' + (t === 0 ? ' active' : '') + '" data-otab="' + t + '" onclick="setOrgTab(' + t + ')">' + (t === 0 ? 'All Tabs' : 'From T' + t) + '</button>').join('') +
+        '</div>' +
+        '<label class="small muted" style="margin-left:auto"><input type="checkbox" id="org-hide" onchange="applyOrgFilter()"> Hide done</label>' +
+      '</div>' +
+      (org.actions.length
+        ? '<table id="org-tbl"><thead><tr><th></th><th>Type</th><th>Item</th><th>Current</th><th>Move To</th><th>Rule</th></tr></thead><tbody>' + actionRows + '</tbody></table>'
+        : '<div class="small" style="color:var(--good);padding:8px 0">100% organized — every shared stash item is in its home tab!</div>') +
+    '</div>' +
+    (persRows
+      ? '<div class="card"><h3>Optional Personal Stash Consolidation (' + org.personalSuggestions.length + ') <span class="muted small">Unrolled runeword bases sitting on individual characters</span></h3>' +
+        '<table><thead><tr><th></th><th>Type</th><th>Item</th><th>Current</th><th>Move To</th><th>Rule</th></tr></thead><tbody>' + persRows + '</tbody></table></div>'
+      : '') +
+  '</section>';
+}
+
+window.setOrgTab = function(t) {
+  activeOrgTab = t;
+  document.querySelectorAll('#org-tab-btns .subtab').forEach(b => b.classList.toggle('active', Number(b.dataset.otab) === t));
+  applyOrgFilter();
+};
+
+window.applyOrgFilter = function() {
+  const hideDone = document.getElementById('org-hide')?.checked;
+  let total = 0, done = 0;
+  document.querySelectorAll('#org-tbl tbody tr.org-row').forEach(tr => {
+    const okTab = activeOrgTab === 0 || Number(tr.dataset.orgTab) === activeOrgTab;
+    const isDone = tr.classList.contains('done');
+    if (okTab) { total++; if (isDone) done++; }
+    tr.style.display = (okTab && (!hideDone || !isDone)) ? '' : 'none';
+  });
+  const pTxt = document.getElementById('org-prog-txt');
+  const pFill = document.getElementById('org-prog-fill');
+  if (pTxt) pTxt.textContent = done + ' / ' + total + ' enforced';
+  if (pFill) pFill.style.width = (total ? Math.round((done / total) * 100) : 100) + '%';
+};
+
 // ---------- Tab 6 Visual 33-Rune Ladder + Gem Matrix ----------
 function renderTab6Panel() {
   const t6 = account.sharedStash?.tab6 || [];
@@ -1081,6 +1177,7 @@ const navItems = [
   ['overview', 'Overview & Plan', (advice.nextSteps || []).length],
   ...account.characters.map(c => ['char-' + c.name, c.name, 'L' + c.level]),
   ['stash', 'Stash & Cleanup', sharedTotal],
+  ['stash-org', 'Stash Org', stashOrg ? stashOrg.scorePct + '%' : '—'],
   ['tab6', 'Tab 6 Runes & Gems', (account.sharedStash?.tab6 || []).length],
   ['runewords', 'Runewords', runewords.readyNow.length],
   ...((advice.guides && advice.guides.length) ? [['guides', 'Build Guides', advice.guides.length]] : []),
@@ -1091,9 +1188,10 @@ document.getElementById('main-nav').innerHTML = navItems.map(([id, label, badge]
   esc(label) + ' <span class="badge">' + esc(badge) + '</span></button>'
 ).join('');
 
-// Render character + stash panels FIRST so UID_BY_ITEM_ID is populated before Runewords binds base tooltips!
+// Render character + stash panels FIRST so UID_BY_ITEM_ID is populated before Runewords & Stash Org bind tooltips!
 const charPanelsHtml = account.characters.map(renderCharacterPanel).join('');
 const stashPanelHtml = renderStashPanel();
+const stashOrgPanelHtml = renderStashOrgPanel();
 const tab6PanelHtml = renderTab6Panel();
 const rwPanelHtml = renderRunewordsPanel();
 const guidesPanelHtml = renderGuidesPanel();
@@ -1102,6 +1200,7 @@ document.getElementById('main-panels').innerHTML =
   renderOverviewPanel() +
   charPanelsHtml +
   stashPanelHtml +
+  stashOrgPanelHtml +
   tab6PanelHtml +
   rwPanelHtml +
   guidesPanelHtml;
@@ -1192,6 +1291,7 @@ document.addEventListener('click', ev => {
 });
 applyStashFilter();
 applyStepsFilter();
+applyOrgFilter();
 </script>
 </body>
 </html>`;

@@ -5,6 +5,7 @@ import { generateDashboardHtml } from '../core/html.js';
 import { normalizeName } from '../core/parser.js';
 import { matchRunewords } from '../core/runewords.js';
 import { searchItems } from '../core/search.js';
+import { auditStashOrganization } from '../core/stash-org.js';
 import { resolveDashboardAdvice, resolveLocationTokens } from '../core/triage.js';
 import type { AccountSnapshot, ParsedItem } from '../core/types.js';
 
@@ -272,8 +273,29 @@ describe('d2r-mcp core', () => {
     assert.ok(html.includes('Test narrative bullet at T1 (2,3)'));
     assert.ok(html.includes('MF Swap Active'));
     assert.ok(html.includes('Trav Barb Guide'));
+    assert.ok(html.includes('5-Tab Shared Stash Blueprint'));
     const m = html.match(/<script>([\s\S]*?)<\/script>/);
     assert.ok(m, 'script tag present');
     new Function(m[1]);
+  });
+
+  it('audits 5-tab shared stash organization, class lockers, jewel split, and vendor clutter', () => {
+    const acct = makeAccount([
+      makeItem({ id: 'b1', name: 'Mage Plate', baseName: 'Mage Plate', type: 'tors', kind: 'armor', quality: 'normal', socketed: true, totalSockets: 3, openSockets: 3, tab: 1, x: 0, y: 0, w: 2, h: 3 }),
+      makeItem({ id: 's1', name: 'Burning Grand Charm', baseName: 'Grand Charm', type: 'lcha', kind: 'misc', quality: 'magic', mods: ['+1 to Fire Skills (Sorceress Only)'], tab: 4, x: 0, y: 0, w: 1, h: 3 }),
+      makeItem({ id: 'j1', name: 'Argent Jewel of Freedom', baseName: 'Jewel', type: 'jewl', kind: 'misc', quality: 'magic', mods: ['Requirements -15%'], tab: 5, x: 1, y: 0, w: 1, h: 1 }),
+      makeItem({ id: 'j2', name: 'Jewel of Wrath', baseName: 'Jewel', type: 'jewl', kind: 'misc', quality: 'magic', mods: ['+8 to Maximum Damage'], tab: 5, x: 8, y: 0, w: 1, h: 1 }),
+      makeItem({ id: 'v1', name: 'Vendor Trash', baseName: 'Bastard Sword', type: 'swor', kind: 'weapon', quality: 'unique', tab: 1, x: 9, y: 0, w: 1, h: 4 }),
+    ], []);
+    const report = auditStashOrganization(acct, [
+      { name: 'Vendor Trash', tab: 1, x: 9, y: 0, verdict: 'SELL', reason: 'Low-value unique' },
+    ]);
+    assert.equal(report.totalSharedItems, 5);
+    assert.equal(report.inPlaceCount, 2); // j1 on T4 + j2 on T5
+    assert.equal(report.vendorCount, 1);
+    assert.equal(report.craftJewelCount, 1);
+    assert.ok(report.actions.some((a) => a.itemName === 'Mage Plate' && a.toTab === 4));
+    assert.ok(report.actions.some((a) => a.itemName === 'Burning Grand Charm' && a.action === 'MOVE_CHAR' && a.toLocation === 'BlizzSorc Personal Stash'));
+    assert.ok(report.actions.some((a) => a.itemName === 'Vendor Trash' && a.action === 'VENDOR'));
   });
 });
