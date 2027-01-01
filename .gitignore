@@ -1,0 +1,17 @@
+node_modules/
+dist/
+*.d2s
+*.d2i
+*.ctl
+*.ctlo
+*.key
+*.keyo
+*.map
+*.ma0
+*.ma1
+*.ma2
+*.ma3
+.DS_Store
+*.log
+.d2r-snapshots/
+dashboard.html
