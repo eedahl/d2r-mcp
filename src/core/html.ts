@@ -634,6 +634,12 @@ function renderCharacterPanel(ch) {
       cAdv.upgrades.map(u => '<li>' + fmtRich(u, true) + '</li>').join('') + '</ul>' : '') +
   '</div>' : '';
 
+  const swapBannerHtml = ch.swapSummary && ch.swapSummary.likelyOnMfSwap
+    ? '<div class="pills" style="margin-top:8px"><span class="pill warn"><b>MF Swap Active:</b> Logged out on ' + ch.totalStats.magicFind + '% MF swap — press <b>W</b> for ' +
+      esc(ch.swapSummary.items.join(' + ')) + ' (' + ch.swapSummary.fcr + '% FCR · Hell Res ' +
+      ch.swapSummary.hellResists.fire + '/' + ch.swapSummary.hellResists.cold + '/' + ch.swapSummary.hellResists.lightning + '/' + ch.swapSummary.hellResists.poison + ')</span></div>'
+    : '';
+
   return '<section class="panel" id="panel-char-' + esc(ch.name) + '">' +
     '<div class="char-layout">' +
       '<div>' +
@@ -653,6 +659,7 @@ function renderCharacterPanel(ch) {
             '<span class="pill"><b>CB/DS:</b> ' + ch.totalStats.crushingBlow + '% / ' + ch.totalStats.deadlyStrike + '%</span>' +
             '<span class="pill"><b>Gold:</b> ' + fmtGold(ch.gold.inventory + ch.gold.stash) + '</span>' +
           '</div>' +
+          swapBannerHtml +
           '<div class="res-grid">' + resItems + '</div>' +
           '<div class="bp-grid">' + bps + '</div>' +
         '</div>' +
@@ -986,8 +993,14 @@ function renderOverviewPanel() {
       '<span class="pill ok"><b>New Drops:</b> +' + diff.itemsAdded.length + '</span>' +
       '<span class="pill"><b>Moved:</b> ' + diff.itemsMoved.length + '</span>' +
       '<span class="pill warn"><b>Removed:</b> -' + diff.itemsRemoved.length + '</span>' +
+      (diff.newCharacters && diff.newCharacters.length ? '<span class="pill ok"><b>New Alts:</b> ' + esc(diff.newCharacters.join(', ')) + '</span>' : '') +
     '</div>' +
-    (diff.itemsAdded.length ? '<div class="small"><b>Added:</b> ' + diff.itemsAdded.slice(0,15).map(i => esc(i.name) + ' <span class="muted">(' + esc(i.location) + ')</span>').join(' · ') + '</div>' : '') +
+    (diff.characterChanges && diff.characterChanges.length ? '<div class="small" style="margin-bottom:6px"><b>Progress:</b> ' +
+      diff.characterChanges.map(cc => esc(cc.name) + (cc.levelDelta ? ' L' + cc.oldLevel + '→L' + cc.newLevel : '') + (cc.newlyCompletedQuests.length ? ' (+' + esc(cc.newlyCompletedQuests.join(', ')) + ')' : '')).join(' · ') + '</div>' : '') +
+    (diff.itemsAdded.length ? '<div class="small"><b>Added:</b> ' + diff.itemsAdded.slice(0,15).map(i =>
+      '<span class="q-' + esc(i.quality) + '">' + esc(i.name) + '</span>' + (i.ethereal ? ' <span style="color:var(--eth)">[ETH]</span>' : '') +
+      ' <span class="muted">(' + esc(i.location) + (i.mods && i.mods.length ? ' — ' + esc(i.mods.slice(0, 2).join(', ')) : '') + ')</span>'
+    ).join(' · ') + '</div>' : '') +
   '</div>' : '';
 
   const cards = account.characters.map(ch => {
@@ -995,6 +1008,9 @@ function renderOverviewPanel() {
     const anya = ch.quests.filter(q => q.anyaScroll).length;
     const larz = ch.quests.filter(q => q.larzukAvailable).map(q => q.difficulty).join(', ');
     const cAdv = advice.characterAdvice?.[ch.name];
+    const swBadge = ch.swapSummary && ch.swapSummary.likelyOnMfSwap
+      ? '<span class="pill warn" title="Swap: ' + esc(ch.swapSummary.items.join(' + ')) + ' (' + ch.swapSummary.fcr + '% FCR, Hell Res ' + ch.swapSummary.hellResists.fire + '/' + ch.swapSummary.hellResists.cold + '/' + ch.swapSummary.hellResists.lightning + '/' + ch.swapSummary.hellResists.poison + ')">On MF Swap</span>'
+      : '';
     return '<div class="char-card" data-open-tab="char-' + esc(ch.name) + '">' +
       '<div class="char-card-top"><span class="char-name">' + esc(ch.name) + '</span><span class="char-cls">L' + ch.level + ' ' + esc(ch.className) + '</span></div>' +
       '<div class="pills">' +
@@ -1002,6 +1018,7 @@ function renderOverviewPanel() {
         '<span class="pill">FCR <b>' + ch.totalStats.fcr + '%</b></span>' +
         '<span class="pill">FHR <b>' + ch.totalStats.fhr + '%</b></span>' +
         '<span class="pill">IAS <b>' + ch.totalStats.ias + '%</b></span>' +
+        swBadge +
       '</div>' +
       '<div class="small">Hell Res: ' +
         '<b style="color:' + resColor(h.fire, h.caps.fire) + '">' + h.fire + '</b> / ' +

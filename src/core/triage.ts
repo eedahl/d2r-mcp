@@ -1,6 +1,9 @@
 import { GD, itemDef } from '../vendor/horadric/gamedata.js';
+import { getAllItems } from './parser.js';
 import type {
   AccountSnapshot,
+  AdviceAudit,
+  BuildGuide,
   CharacterAdvice,
   CleanupItemAdvice,
   CleanupVerdict,
@@ -10,6 +13,46 @@ import type {
   ParsedItem,
   RunewordReport,
 } from './types.js';
+
+function compactItemLocation(it: ParsedItem): string {
+  if (it.container === 'shared_stash') return `T${it.tab ?? '?'} (${it.x ?? 0},${it.y ?? 0})`;
+  if (it.container === 'personal_stash') return `${it.owner} Stash`;
+  if (it.container === 'swap') return `${it.owner} Swap`;
+  if (it.container === 'equipped') return `${it.owner} Equipped`;
+  if (it.container === 'merc') return `${it.owner} Merc`;
+  if (it.container === 'inventory') return `${it.owner} Inv`;
+  if (it.container === 'cube') return `${it.owner} Cube`;
+  return it.owner;
+}
+
+/**
+ * Replaces `[[loc:Item Name]]` tokens with live account locations (e.g. `T1 (5,0)` or `Hork Stash`).
+ * Supports exact name matches first, then case-insensitive substring matches.
+ */
+export function resolveLocationTokens(
+  text: string,
+  account: AccountSnapshot,
+  unresolvedOut?: Set<string>,
+): string {
+  if (!text.includes('[[loc:')) return text;
+  const all = getAllItems(account);
+  return text.replace(/\[\[loc:((?:\[[^\]]*\]|[^\]])+)\]\]/g, (_full, rawQuery: string) => {
+    const query = rawQuery.trim();
+    const q = query.toLowerCase();
+    let hits = all.filter((it) => it.name.toLowerCase() === q);
+    if (hits.length === 0) {
+      hits = all.filter(
+        (it) => it.name.toLowerCase().includes(q) || it.baseName.toLowerCase() === q,
+      );
+    }
+    if (hits.length === 0) {
+      unresolvedOut?.add(query);
+      return 'Not found';
+    }
+    const locs = [...new Set(hits.map(compactItemLocation))];
+    return locs.slice(0, 3).join(' / ');
+  });
+}
 
 function autoTriageItem(it: ParsedItem): { verdict: CleanupVerdict; reason: string } {
   if (it.runeword) {
@@ -138,8 +181,16 @@ function autoNextSteps(account: AccountSnapshot, runewords: RunewordReport): Nex
       });
     }
 
-    // Dangerous Hell Fire/Light resists
-    if (c.level >= 70 && (c.resists.hell.fire < 50 || c.resists.hell.lightning < 50)) {
+    // Dangerous Hell Fire/Light resists (or MF-swap logout reminder!)
+    if (c.swapSummary?.likelyOnMfSwap) {
+      steps.push({
+        id: `auto-swap-${c.name}`,
+        priority: 'P1',
+        title: `${c.name}: Logged out on MF Swap (${c.totalStats.magicFind}% MF) — press W before farming`,
+        detail: `Main gear sits on Weapon Swap (${c.swapSummary.items.join(' + ')} → ${c.swapSummary.fcr}% FCR, Hell Res ${c.swapSummary.hellResists.fire}/${c.swapSummary.hellResists.cold}/${c.swapSummary.hellResists.lightning}/${c.swapSummary.hellResists.poison}).`,
+        character: c.name,
+      });
+    } else if (c.level >= 70 && (c.resists.hell.fire < 50 || c.resists.hell.lightning < 50)) {
       steps.push({
         id: `auto-res-${c.name}`,
         priority: 'P0',
@@ -223,20 +274,25 @@ function autoCharacterAdvice(c: ParsedCharacter): CharacterAdvice {
 
 /**
  * Merges optional advisor-supplied DashboardAdvice with smart built-in heuristics
- * so every shared stash item has a verdict and every dashboard works great out of the box.
+ * so every shared stash item has a verdict, resolves `[[loc:Item Name]]` live location tokens,
+ * and returns an `audit` report flagging uncurated drops, orphaned entries, or unresolved tokens.
  */
 export function resolveDashboardAdvice(
   account: AccountSnapshot,
   runewords: RunewordReport,
   userAdvice?: DashboardAdvice,
 ): Required<Pick<DashboardAdvice, 'executiveSummary' | 'nextSteps' | 'characterAdvice' | 'cleanup' | 'guides'>> &
-  Pick<DashboardAdvice, 'title' | 'subtitle' | 'generatedNote'> {
+  Pick<DashboardAdvice, 'title' | 'subtitle' | 'generatedNote'> & { audit: AdviceAudit } {
   const sharedItems = (account.sharedStash?.tabs ?? []).flatMap((t) => t.items);
   const explicitCleanup = userAdvice?.cleanup ?? [];
+  const unresolvedSet = new Set<string>();
+  const loc = (s: string) => resolveLocationTokens(s, account, unresolvedSet);
 
   // Match explicit cleanup entries by exact (tab, x, y) first, then by name+tab, then by name
   const usedExplicit = new Set<number>();
   const resolvedCleanup: CleanupItemAdvice[] = [];
+  const uncuratedItems: AdviceAudit['uncuratedItems'] = [];
+  let curatedCount = 0;
 
   for (const it of sharedItems) {
     let idx = explicitCleanup.findIndex(
@@ -263,6 +319,7 @@ export function resolveDashboardAdvice(
 
     if (idx >= 0) {
       usedExplicit.add(idx);
+      curatedCount++;
       const c = explicitCleanup[idx];
       resolvedCleanup.push({
         name: it.name,
@@ -270,11 +327,17 @@ export function resolveDashboardAdvice(
         x: it.x,
         y: it.y,
         verdict: c.verdict,
-        reason: c.reason,
+        reason: loc(c.reason),
         target: c.target,
       });
     } else {
       const auto = autoTriageItem(it);
+      uncuratedItems.push({
+        name: it.name,
+        quality: it.quality,
+        location: compactItemLocation(it),
+        autoVerdict: auto.verdict,
+      });
       resolvedCleanup.push({
         name: it.name,
         tab: it.tab,
@@ -286,9 +349,19 @@ export function resolveDashboardAdvice(
     }
   }
 
+  const orphanedCleanupEntries = explicitCleanup
+    .filter((_, i) => !usedExplicit.has(i))
+    .map((c) => (c.tab !== undefined && c.x !== undefined ? `${c.name} @ T${c.tab} (${c.x},${c.y})` : c.name));
+
   const charAdvice: Record<string, CharacterAdvice> = {};
   for (const c of account.characters) {
-    charAdvice[c.name] = userAdvice?.characterAdvice?.[c.name] ?? autoCharacterAdvice(c);
+    const raw = userAdvice?.characterAdvice?.[c.name] ?? autoCharacterAdvice(c);
+    charAdvice[c.name] = {
+      headline: loc(raw.headline),
+      narrative: loc(raw.narrative),
+      nextSteps: raw.nextSteps?.map(loc),
+      upgrades: raw.upgrades?.map(loc),
+    };
   }
 
   const highestRune = account.sharedStash?.tab6
@@ -303,17 +376,55 @@ export function resolveDashboardAdvice(
     `Auto-triaged ${sharedItems.length} shared stash items (${resolvedCleanup.filter((c) => c.verdict === 'SELL').length} SELL, ${resolvedCleanup.filter((c) => c.verdict === 'CRAFT').length} CRAFT, ${resolvedCleanup.filter((c) => c.verdict === 'KEEP').length} KEEP, ${resolvedCleanup.filter((c) => c.verdict === 'MOVE').length} MOVE). Pass --advice advice.json to overlay custom advisor narratives & verdicts.`,
   ];
 
+  const resolvedGuides: BuildGuide[] = (userAdvice?.guides ?? []).map((g) => ({
+    ...g,
+    title: loc(g.title),
+    subtitle: g.subtitle ? loc(g.subtitle) : undefined,
+    sections: g.sections.map((sec) => ({
+      heading: loc(sec.heading),
+      note: sec.note ? loc(sec.note) : undefined,
+      bullets: sec.bullets?.map(loc),
+      table: sec.table
+        ? {
+            headers: sec.table.headers.map(loc),
+            rows: sec.table.rows.map((r) => r.map(loc)),
+          }
+        : undefined,
+    })),
+  }));
+
+  const resolvedSteps: NextStepItem[] = (
+    userAdvice?.nextSteps?.length ? userAdvice.nextSteps : autoNextSteps(account, runewords)
+  ).map((st) => ({
+    ...st,
+    title: loc(st.title),
+    detail: loc(st.detail),
+    location: st.location ? loc(st.location) : undefined,
+  }));
+
+  const resolvedSummary = (
+    userAdvice?.executiveSummary?.length ? userAdvice.executiveSummary : defaultSummary
+  ).map(loc);
+
   // Ensure GD is referenced cleanly if needed later
   void GD;
 
   return {
-    title: userAdvice?.title,
-    subtitle: userAdvice?.subtitle,
-    generatedNote: userAdvice?.generatedNote,
-    executiveSummary: userAdvice?.executiveSummary?.length ? userAdvice.executiveSummary : defaultSummary,
-    nextSteps: userAdvice?.nextSteps?.length ? userAdvice.nextSteps : autoNextSteps(account, runewords),
+    title: userAdvice?.title ? loc(userAdvice.title) : undefined,
+    subtitle: userAdvice?.subtitle ? loc(userAdvice.subtitle) : undefined,
+    generatedNote: userAdvice?.generatedNote ? loc(userAdvice.generatedNote) : undefined,
+    executiveSummary: resolvedSummary,
+    nextSteps: resolvedSteps,
     characterAdvice: charAdvice,
     cleanup: resolvedCleanup,
-    guides: userAdvice?.guides ?? [],
+    guides: resolvedGuides,
+    audit: {
+      totalSharedItems: sharedItems.length,
+      curatedCount,
+      heuristicCount: uncuratedItems.length,
+      uncuratedItems,
+      orphanedCleanupEntries,
+      unresolvedTokens: [...unresolvedSet],
+    },
   };
 }

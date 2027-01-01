@@ -227,26 +227,87 @@ function parseSkills(ch: D2Character): SkillEntry[] {
   return out.sort((a, b) => b.points - a.points || a.id - b.id);
 }
 
-function computeSwapMagicFind(ch: D2Character, baseMf: number): number {
-  const mfMod = (items: D2Item[]) => {
-    let total = 0;
-    for (const it of items) {
-      const lines = describeItem(it).lines.map((l) => l.text);
-      for (const l of lines) {
-        const m = /(\d+)% Better Chance of Getting Magic Items/.exec(l);
-        if (m) total += Number(m[1]);
+function extractHandStats(items: D2Item[]): {
+  mf: number;
+  fcr: number;
+  fire: number;
+  cold: number;
+  lightning: number;
+  poison: number;
+} {
+  let mf = 0;
+  let fcr = 0;
+  let fire = 0;
+  let cold = 0;
+  let lightning = 0;
+  let poison = 0;
+  for (const it of items) {
+    const lines = describeItem(it).lines.map((l) => l.text);
+    for (const l of lines) {
+      const mMf = /(\d+)% Better Chance of Getting Magic Items/.exec(l);
+      if (mMf) mf += Number(mMf[1]);
+      const mFcr = /\+(\d+)% Faster Cast Rate/.exec(l);
+      if (mFcr) fcr += Number(mFcr[1]);
+      const mAll = /All Resistances \+(\d+)/.exec(l);
+      if (mAll) {
+        const v = Number(mAll[1]);
+        fire += v;
+        cold += v;
+        lightning += v;
+        poison += v;
       }
+      const mF = /Fire Resist \+(\d+)%/.exec(l);
+      if (mF) fire += Number(mF[1]);
+      const mC = /Cold Resist \+(\d+)%/.exec(l);
+      if (mC) cold += Number(mC[1]);
+      const mL = /Lightning Resist \+(\d+)%/.exec(l);
+      if (mL) lightning += Number(mL[1]);
+      const mP = /Poison Resist \+(\d+)%/.exec(l);
+      if (mP) poison += Number(mP[1]);
     }
-    return total;
-  };
+  }
+  return { mf, fcr, fire, cold, lightning, poison };
+}
+
+function computeSwapSummary(
+  ch: D2Character,
+  cs: ReturnType<typeof characterStats>,
+  swapItems: ParsedItem[],
+): ParsedCharacter['swapSummary'] {
   const mainHands = ch.items.filter(
     (i) => i.mode === ItemMode.Equipped && (i.bodyLoc === 4 || i.bodyLoc === 5),
   );
   const swapHands = ch.items.filter(
     (i) => i.mode === ItemMode.Equipped && (i.bodyLoc === 11 || i.bodyLoc === 12),
   );
-  if (swapHands.length === 0) return baseMf;
-  return baseMf - mfMod(mainHands) + mfMod(swapHands);
+  if (swapHands.length === 0) return undefined;
+
+  const mainSt = extractHandStats(mainHands);
+  const swapSt = extractHandStats(swapHands);
+
+  const clampRes = (raw: number, cap: number) => Math.min(cap, Math.round(raw));
+  const hellResists = {
+    fire: clampRes(cs.fire.hell - mainSt.fire + swapSt.fire, cs.fire.max),
+    cold: clampRes(cs.cold.hell - mainSt.cold + swapSt.cold, cs.cold.max),
+    lightning: clampRes(cs.lightning.hell - mainSt.lightning + swapSt.lightning, cs.lightning.max),
+    poison: clampRes(cs.poison.hell - mainSt.poison + swapSt.poison, cs.poison.max),
+  };
+  const swapFcr = Math.max(0, Math.round(cs.fcr - mainSt.fcr + swapSt.fcr));
+  const swapMf = Math.max(0, Math.round(cs.magicFind - mainSt.mf + swapSt.mf));
+
+  const mainResSum = cs.fire.hell + cs.cold.hell + cs.lightning.hell + cs.poison.hell;
+  const swapResSum = hellResists.fire + hellResists.cold + hellResists.lightning + hellResists.poison;
+  const likelyOnMfSwap =
+    Math.round(cs.magicFind) >= swapMf &&
+    (swapResSum - mainResSum >= 40 || swapFcr - Math.round(cs.fcr) >= 20);
+
+  return {
+    items: swapItems.map((i) => i.name),
+    fcr: swapFcr,
+    magicFind: swapMf,
+    hellResists,
+    likelyOnMfSwap,
+  };
 }
 
 export function loadCharacterFile(filePath: string): ParsedCharacter {
@@ -315,6 +376,8 @@ export function loadCharacterFile(filePath: string): ParsedCharacter {
     },
   });
 
+  const swapSummary = computeSwapSummary(ch, cs, swap);
+
   return {
     name: ch.name,
     fileName,
@@ -352,7 +415,7 @@ export function loadCharacterFile(filePath: string): ParsedCharacter {
       frw: Math.round(cs.frw),
       ias: Math.round(cs.ias),
       magicFind: Math.round(cs.magicFind),
-      swapMagicFind: Math.round(computeSwapMagicFind(ch, cs.magicFind)),
+      swapMagicFind: swapSummary?.magicFind ?? Math.round(cs.magicFind),
       goldFind: Math.round(cs.goldFind),
       crushingBlow: Math.round(cs.crushingBlow),
       deadlyStrike: Math.round(cs.deadlyStrike),
@@ -367,6 +430,7 @@ export function loadCharacterFile(filePath: string): ParsedCharacter {
       nightmare: makeRes('nightmare'),
       hell: makeRes('hell'),
     },
+    swapSummary,
     breakpoints,
     quests: parseQuests(ch),
     skills: parseSkills(ch),

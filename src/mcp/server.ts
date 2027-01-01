@@ -8,6 +8,7 @@ import { writeDashboardHtml } from '../core/html.js';
 import { loadAccount } from '../core/parser.js';
 import { matchRunewords } from '../core/runewords.js';
 import { searchItems } from '../core/search.js';
+import { resolveDashboardAdvice } from '../core/triage.js';
 import type { DashboardAdvice } from '../core/types.js';
 
 function jsonResult(data: unknown) {
@@ -49,6 +50,7 @@ export function createD2rMcpServer(): McpServer {
           ias: c.totalStats.ias,
           magicFind: c.totalStats.magicFind,
           swapMagicFind: c.totalStats.swapMagicFind,
+          swapSummary: c.swapSummary,
           anyaScrolls: c.quests.filter((q) => q.anyaScroll).length,
           openLarzuk: c.quests.filter((q) => q.larzukAvailable).map((q) => q.difficulty),
           openRespecs: c.quests.filter((q) => q.akaraRespecAvailable).map((q) => q.difficulty),
@@ -282,12 +284,14 @@ export function createD2rMcpServer(): McpServer {
         (advice as DashboardAdvice | undefined) ??
         (advicePath ? (JSON.parse(readFileSync(resolve(advicePath), 'utf8')) as DashboardAdvice) : undefined);
       const out = writeDashboardHtml(resolve(outputPath), account, runewords, diff, loadedAdvice);
+      const { audit } = resolveDashboardAdvice(account, runewords, loadedAdvice);
       return jsonResult({
         outputPath: out,
         characters: account.characters.length,
         sharedItems: (account.sharedStash?.tabs ?? []).reduce((n, t) => n + t.items.length, 0),
         readyRunewords: runewords.readyNow.length,
         hasCustomAdvice: Boolean(loadedAdvice),
+        adviceAudit: loadedAdvice ? audit : undefined,
       });
     },
   );

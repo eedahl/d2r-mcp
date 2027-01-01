@@ -5,6 +5,7 @@ import { generateDashboardHtml } from '../core/html.js';
 import { normalizeName } from '../core/parser.js';
 import { matchRunewords } from '../core/runewords.js';
 import { searchItems } from '../core/search.js';
+import { resolveDashboardAdvice, resolveLocationTokens } from '../core/triage.js';
 import type { AccountSnapshot, ParsedItem } from '../core/types.js';
 
 function makeItem(overrides: Partial<ParsedItem>): ParsedItem {
@@ -154,13 +155,26 @@ describe('d2r-mcp core', () => {
     assert.equal(hits[0].item.name, 'Ethereal Edge');
   });
 
-  it('diffs snapshots for new drops, moved items, level-ups, and rune deltas', () => {
+  it('diffs snapshots for new drops (with rolled mods), moved items, level-ups, and rune deltas', () => {
     const prev = makeAccount(
       [makeItem({ id: 'm1', name: 'Bonesnap', quality: 'unique', tab: 2, x: 1, y: 1 })],
       [{ code: 'r21', name: 'Pul Rune', qty: 2 }],
     );
     const curr = makeAccount(
-      [makeItem({ id: 'n1', name: 'The Stone of Jordan', quality: 'unique', tab: 1, x: 8, y: 3 })],
+      [
+        makeItem({
+          id: 'n1',
+          name: 'The Stone of Jordan',
+          baseName: 'Ring',
+          quality: 'unique',
+          itemLevel: 87,
+          ethereal: false,
+          mods: ['+1 to All Skills', 'Increase Maximum Mana 25%'],
+          tab: 1,
+          x: 8,
+          y: 3,
+        }),
+      ],
       [{ code: 'r21', name: 'Pul Rune', qty: 3 }],
     );
     curr.characters[0].level = 81;
@@ -173,27 +187,90 @@ describe('d2r-mcp core', () => {
     assert.equal(diff.sharedGoldDelta, 250000);
     assert.equal(diff.itemsAdded.length, 1);
     assert.equal(diff.itemsAdded[0].name, 'The Stone of Jordan');
+    assert.equal(diff.itemsAdded[0].itemLevel, 87);
+    assert.ok(diff.itemsAdded[0].mods.includes('+1 to All Skills'));
     assert.equal(diff.itemsMoved.length, 1);
     assert.equal(diff.itemsMoved[0].name, 'Bonesnap');
     assert.equal(diff.characterChanges[0].levelDelta, 1);
     assert.equal(diff.tab6Deltas[0].delta, 1);
   });
 
-  it('generates valid self-contained HTML dashboard with advice overlay and syntactically valid JS', () => {
+  it('resolves [[loc:Item]] dynamic location tokens and reports advice audit drift', () => {
+    const acct = makeAccount(
+      [
+        makeItem({ id: 'u1', name: 'Skin of the Vipermagi', quality: 'unique', tab: 1, x: 5, y: 0 }),
+        makeItem({ id: 'u2', name: 'Measured Wrath', quality: 'unique', tab: 1, x: 8, y: 4 }),
+        makeItem({ id: 'rw1', name: 'Stealth [Hard Leather Armor]', quality: 'runeword', runeword: true, tab: 1, x: 4, y: 7 }),
+      ],
+      [],
+    );
+    acct.characters[0].personalStash.push(
+      makeItem({ id: 'p1', name: 'Bonesnap', quality: 'unique', owner: 'BlizzSorc', container: 'personal_stash', tab: undefined }),
+    );
+    const unresolved = new Set<string>();
+    const resolvedStr = resolveLocationTokens(
+      'Wear Vipermagi ([[loc:Skin of the Vipermagi]]), [[loc:Stealth [Hard Leather Armor]]], swing Bonesnap ([[loc:Bonesnap]]), hunt [[loc:Nonexistent Item]].',
+      acct,
+      unresolved,
+    );
+    assert.equal(
+      resolvedStr,
+      'Wear Vipermagi (T1 (5,0)), T1 (4,7), swing Bonesnap (BlizzSorc Stash), hunt Not found.',
+    );
+    assert.deepEqual([...unresolved], ['Nonexistent Item']);
+
+    const rw = matchRunewords(acct);
+    const resolved = resolveDashboardAdvice(acct, rw, {
+      executiveSummary: ['Vipermagi is at [[loc:Skin of the Vipermagi]]'],
+      cleanup: [
+        { name: 'Skin of the Vipermagi', verdict: 'KEEP', reason: 'Caster armor' },
+        { name: 'Already Sold Item', verdict: 'SELL', reason: 'Orphaned entry' },
+      ],
+      guides: [
+        {
+          id: 'g1',
+          title: 'Test Guide',
+          sections: [
+            {
+              heading: 'Gear',
+              table: { headers: ['Item', 'Location'], rows: [['Bonesnap', '[[loc:Bonesnap]]']] },
+            },
+          ],
+        },
+      ],
+    });
+    assert.equal(resolved.executiveSummary[0], 'Vipermagi is at T1 (5,0)');
+    assert.equal(resolved.guides[0].sections[0].table!.rows[0][1], 'BlizzSorc Stash');
+    assert.equal(resolved.audit.curatedCount, 1);
+    assert.equal(resolved.audit.heuristicCount, 2);
+    assert.equal(resolved.audit.uncuratedItems[0].name, 'Measured Wrath');
+    assert.deepEqual(resolved.audit.orphanedCleanupEntries, ['Already Sold Item']);
+    assert.deepEqual(resolved.audit.unresolvedTokens, []);
+  });
+
+  it('generates valid self-contained HTML dashboard with advice overlay, MF swap badge, and valid JS', () => {
     const acct = makeAccount(
       [makeItem({ id: 'u1', name: 'Bonesnap', quality: 'unique', tab: 1, x: 2, y: 3 })],
       [{ code: 'r07', name: 'Tal Rune', qty: 2 }],
     );
+    acct.characters[0].swapSummary = {
+      items: ['Wizardspike', 'Spirit [Monarch]'],
+      fcr: 82,
+      magicFind: 317,
+      hellResists: { fire: 36, cold: 75, lightning: 30, poison: 39 },
+      likelyOnMfSwap: true,
+    };
     const rw = matchRunewords(acct);
     const html = generateDashboardHtml(acct, rw, undefined, {
-      executiveSummary: ['Test narrative bullet'],
+      executiveSummary: ['Test narrative bullet at [[loc:Bonesnap]]'],
       nextSteps: [{ priority: 'P0', title: 'Claim Hell Anya', detail: '+10 All Res', character: 'BlizzSorc' }],
       cleanup: [{ name: 'Bonesnap', tab: 1, x: 2, y: 3, verdict: 'MOVE', target: 'TravBarb', reason: 'Twink weapon' }],
       guides: [{ id: 'barb', title: 'Trav Barb Guide', sections: [{ heading: 'Leveling', bullets: ['Use Bonesnap at L24'] }] }],
     });
     assert.ok(html.includes('<!DOCTYPE html>'));
     assert.ok(html.includes('BlizzSorc'));
-    assert.ok(html.includes('Test narrative bullet'));
+    assert.ok(html.includes('Test narrative bullet at T1 (2,3)'));
+    assert.ok(html.includes('MF Swap Active'));
     assert.ok(html.includes('Trav Barb Guide'));
     const m = html.match(/<script>([\s\S]*?)<\/script>/);
     assert.ok(m, 'script tag present');

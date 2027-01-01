@@ -113,7 +113,17 @@ export function diffSnapshots(previous: AccountSnapshot, current: AccountSnapsho
   for (const [fp, it] of curByFp) {
     const old = prevByFp.get(fp);
     if (!old) {
-      itemsAdded.push({ name: it.name, quality: it.quality, location: formatItemLocation(it) });
+      itemsAdded.push({
+        name: it.name,
+        baseName: it.baseName,
+        quality: it.quality,
+        location: formatItemLocation(it),
+        itemLevel: it.itemLevel,
+        ethereal: it.ethereal,
+        openSockets: it.openSockets,
+        totalSockets: it.totalSockets,
+        mods: it.mods.slice(0, 8),
+      });
     } else {
       const from = formatItemLocation(old);
       const to = formatItemLocation(it);

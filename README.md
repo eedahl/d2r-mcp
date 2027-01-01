@@ -12,17 +12,17 @@ Parses live offline `.d2s` character saves and `ModernSharedStashSoftCoreV2.d2i`
 - **Interactive Self-Contained HTML Dashboard (`d2r-mcp html`):**
   - **True 10×10 Shared Stash Grids (Tabs 1–5):** Every item rendered at its exact `(x, y)` coordinates with true `w×h` footprint, Grid/Cleanup Table toggle, live highlight/dim filtering, and `localStorage`-persisted checkboxes.
   - **Authentic Diablo II Hover Tooltips:** Floating gold-framed tooltips for **every item** (quality colors, rolled mods, set bonuses, socketed children, coords) AND **every runeword** (exact `'RuneOrder'`, Req Level, complete v105 roll ranges straight from game tables, and live `✓/✗` rune stock checkmarks).
-  - **Interactive Character Paperdolls:** Equipped gear + live **`W` Weapon Swap**, Mercenary mini-paperdoll, Hell Resist & FCR/FHR Breakpoint bars, Quest & Larzuk Matrix, and 10×4 Inventory / 10×10 Personal Stash grids.
+  - **Interactive Character Paperdolls & Weapon-Swap Awareness:** Equipped gear + live **`W` Weapon Swap**, automatic **`On MF Swap`** detection (so logging out on MF swap never looks like broken Hell resists), Mercenary mini-paperdoll, Hell Resist & FCR/FHR Breakpoint bars, Quest & Larzuk Matrix, and 10×4 Inventory / 10×10 Personal Stash grids.
   - **33-Rune Ladder (`El #1 → Zod #33`) + Gem Matrix** for Tab 6, plus **Global `/` or `⌘K` Spotlight Search** with 1-click jump & gold pulse.
-  - **Smart Stash Cleanup & Pluggable AI Advisor Overlay (`--advice advice.json`):** Built-in heuristic triage (`MOVE / KEEP / CRAFT / SELL`) painted right onto the 10×10 stash tiles, overridable via JSON or MCP with custom executive narratives, `P0/P1/P2/FARM` Next Steps checklists, per-character upgrade plans, and Build/Leveling Guides.
+  - **Smart Stash Cleanup, Live `[[loc:Item]]` Tokens & Advice Drift Audit (`--advice advice.json`):** Built-in heuristic triage (`MOVE / KEEP / CRAFT / SELL`) painted right onto the 10×10 stash tiles, overridable via JSON or MCP with custom executive narratives, `P0/P1/P2/FARM` Next Steps checklists, per-character upgrade plans, and Build/Leveling Guides. Use `[[loc:Skin of the Vipermagi]]` inside advice text or guide tables to auto-resolve live coordinates on every render, and get an automatic audit of any uncurated new drops or orphaned entries!
 - **7-Tool MCP Server (`d2r-mcp serve`):** Ready for GitHub Copilot CLI, Claude Desktop, and VS Code:
-  - `d2r_account_overview` — roster summary, Hell resists, breakpoints, unclaimed Anya/Larzuk/Respecs, gold, Tab 6 highlights
+  - `d2r_account_overview` — roster summary, Hell resists, weapon-swap summary (`likelyOnMfSwap`), breakpoints, unclaimed Anya/Larzuk/Respecs, gold, Tab 6 highlights
   - `d2r_inspect_character` — deep-dive into one character (stats, skills, breakpoints, gear, swap, merc, stash)
   - `d2r_get_stash` — Shared Tabs 1–5 + Tab 6 non-zero stackables
   - `d2r_search_items` — cross-account search by name, mod, quality, ethereal, or sockets with exact `(tab, x, y)` coords
   - `d2r_craftable_runewords` — matches Tab 6 runes (+ optional 1-tier cube-up) against owned socketed & Larzuk bases with full v105 stats
-  - `d2r_diff_saves` — snapshot & diff live saves (new drops, moved/sold items, level-ups, quests, Tab 6 deltas)
-  - `d2r_generate_dashboard` — generates the self-contained Sanctuary HTML dashboard with optional inline `advice` or `advicePath`
+  - `d2r_diff_saves` — rich session snapshot & diff (new drops with rolled mods / `[ETH]` / `ilvl`, moved/sold items, new alts, level-ups, completed quests, Tab 6 deltas)
+  - `d2r_generate_dashboard` — generates the self-contained Sanctuary HTML dashboard with optional inline `advice` or `advicePath` and returns an `adviceAudit` report
 - **Copilot CLI Skill:** Bundled in `skill/SKILL.md`.
 
 ## Quick Start

@@ -93,6 +93,14 @@ export interface SkillEntry {
   tab: number;
 }
 
+export interface SwapSummary {
+  items: string[];
+  fcr: number;
+  magicFind: number;
+  hellResists: { fire: number; cold: number; lightning: number; poison: number };
+  likelyOnMfSwap: boolean;
+}
+
 export interface ParsedCharacter {
   name: string;
   fileName: string;
@@ -142,6 +150,7 @@ export interface ParsedCharacter {
     nightmare: ResistSummary;
     hell: ResistSummary;
   };
+  swapSummary?: SwapSummary;
   breakpoints: BreakpointSummary[];
   quests: DifficultyQuests[];
   skills: SkillEntry[];
@@ -275,6 +284,15 @@ export interface RunewordReport {
   oneRuneAway: RunewordMatch[];
 }
 
+export interface AdviceAudit {
+  totalSharedItems: number;
+  curatedCount: number;
+  heuristicCount: number;
+  uncuratedItems: { name: string; quality: string; location: string; autoVerdict: CleanupVerdict }[];
+  orphanedCleanupEntries: string[];
+  unresolvedTokens: string[];
+}
+
 export interface SnapshotDiff {
   previousTimestamp: string;
   currentTimestamp: string;
@@ -289,7 +307,17 @@ export interface SnapshotDiff {
     equippedAdded: string[];
     equippedRemoved: string[];
   }[];
-  itemsAdded: { name: string; quality: string; location: string }[];
+  itemsAdded: {
+    name: string;
+    baseName: string;
+    quality: string;
+    location: string;
+    itemLevel: number;
+    ethereal: boolean;
+    openSockets: number;
+    totalSockets: number;
+    mods: string[];
+  }[];
   itemsRemoved: { name: string; quality: string; location: string }[];
   itemsMoved: { name: string; from: string; to: string }[];
   tab6Deltas: { name: string; category: string; oldQty: number; newQty: number; delta: number }[];

@@ -9,14 +9,17 @@ Use the `d2r-mcp` MCP tools (or `d2r-mcp` CLI fallback) to read live binary `.d2
 
 ## Tool Workflow
 
-1. **Start with `d2r_account_overview`** (or `d2r_diff_saves` when the user says "refresh", "what dropped", or "I played some more") to see live sync timestamps, character roster, Hell resists, unclaimed Anya/Larzuk/Respecs, and Tab 6 rune highlights.
+1. **Start with `d2r_account_overview`** (or `d2r_diff_saves` when the user says "refresh", "what dropped", or "I played some more") to see live sync timestamps, character roster, Hell resists, **`swapSummary`** (check `likelyOnMfSwap` before flagging low resists — characters often log out on their MF weapon swap!), unclaimed Anya/Larzuk/Respecs, and Tab 6 rune highlights.
+   - `d2r_diff_saves` now returns **character level/quest deltas** and **rolled mods + `[ETH]` + `ilvl` on every newly added item**, so inspect those rolls right away before calling extra searches.
 2. **Use `d2r_inspect_character`** before recommending any gear swap, respec, or charm move — always verify:
    - Exact **Strength / Dexterity requirements** against `baseStats` + gear bonuses.
    - Exact **FCR / FHR / FBR breakpoints** (never drop a character below a key breakpoint silently!).
    - Unclaimed **Lam Esen (+5 stats)**, **Anya (+10 All Res)**, **Larzuk sockets**, and **Akara respecs**.
 3. **Use `d2r_get_stash` / `d2r_search_items`** for exact `(tab, x, y)` coordinates and actual rolled defense / socket counts. Tab 6 already filters out `0`-quantity empty stackable slots.
 4. **Use `d2r_craftable_runewords`** to check ready-now and 1-rune-away crafts (including 1-tier Horadric Cube upgrades) against owned socketed and Larzuk-eligible bases.
-5. **Use `d2r_generate_dashboard`** with an inline `advice` object (or `advicePath`) whenever the user wants a full assessment, stash cleanup, next steps, or leveling guides — it renders your **executive narrative**, **priority Next Steps checklist**, **per-character narratives & upgrades**, **MOVE / KEEP / CRAFT / SELL stash verdicts painted directly onto the 10×10 grids & hover tooltips**, **Diablo II runeword hover tooltips**, and **Build Guides** in one self-contained dark HTML dashboard.
+5. **Use `d2r_generate_dashboard`** with an inline `advice` object (or `advicePath`) whenever the user wants a full assessment, stash cleanup, next steps, or leveling guides:
+   - Prefer dynamic **`[[loc:Item Name]]`** tokens inside `advice.json` (narratives, next steps, and Build Guide tables) so coordinates auto-resolve to live locations (`T1 (5,0)`, `Hork Stash`, etc.) on every render and never drift when items are muled or reorganized.
+   - Always inspect the returned **`adviceAudit`** (`uncuratedItems`, `orphanedCleanupEntries`, `unresolvedTokens`) after generating a dashboard so new drops never silently fall back to generic heuristics!
 
 ## Guardrails
 

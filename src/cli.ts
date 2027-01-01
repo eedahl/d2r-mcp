@@ -6,6 +6,7 @@ import { writeDashboardHtml } from './core/html.js';
 import { formatItemLocation, loadAccount } from './core/parser.js';
 import { matchRunewords } from './core/runewords.js';
 import { searchItems } from './core/search.js';
+import { resolveDashboardAdvice } from './core/triage.js';
 import type { DashboardAdvice } from './core/types.js';
 import { startMcpServer } from './mcp/server.js';
 
@@ -68,8 +69,11 @@ async function main(): Promise<void> {
       const h = c.resists.hell;
       const anya = c.quests.filter((q) => q.anyaScroll).length;
       const larzuk = c.quests.filter((q) => q.larzukAvailable).map((q) => q.difficulty[0]).join('') || '-';
+      const swapTag = c.swapSummary?.likelyOnMfSwap
+        ? ` [ON MF SWAP? Swap: ${c.swapSummary.items.join(' + ')}]`
+        : '';
       console.log(
-        `${c.name.padEnd(12)} L${String(c.level).padEnd(3)} ${c.className.padEnd(12)} | Hell Res ${h.fire}/${h.cold}/${h.lightning}/${h.poison} | FCR ${c.totalStats.fcr}% FHR ${c.totalStats.fhr}% IAS ${c.totalStats.ias}% MF ${c.totalStats.magicFind}% | Anya ${anya}/3 Larzuk ${larzuk}`,
+        `${c.name.padEnd(12)} L${String(c.level).padEnd(3)} ${c.className.padEnd(12)} | Hell Res ${h.fire}/${h.cold}/${h.lightning}/${h.poison} | FCR ${c.totalStats.fcr}% FHR ${c.totalStats.fhr}% IAS ${c.totalStats.ias}% MF ${c.totalStats.magicFind}% | Anya ${anya}/3 Larzuk ${larzuk}${swapTag}`,
       );
     }
     return;
@@ -88,8 +92,14 @@ async function main(): Promise<void> {
     console.log(`Base Stats: Str ${ch.baseStats.strength} | Dex ${ch.baseStats.dexterity} | Vit ${ch.baseStats.vitality} | Ene ${ch.baseStats.energy}`);
     console.log(`Life ${ch.totalStats.life} | Mana ${ch.totalStats.mana} | MF ${ch.totalStats.magicFind}% (swap ${ch.totalStats.swapMagicFind}%) | FCR ${ch.totalStats.fcr}% | FHR ${ch.totalStats.fhr}% | IAS ${ch.totalStats.ias}%`);
     const h = ch.resists.hell;
-    console.log(`Hell Resists: FR ${h.fire} / CR ${h.cold} / LR ${h.lightning} / PR ${h.poison}\n`);
-    console.log('Equipped:');
+    console.log(`Hell Resists: FR ${h.fire} / CR ${h.cold} / LR ${h.lightning} / PR ${h.poison}`);
+    if (ch.swapSummary) {
+      const sh = ch.swapSummary.hellResists;
+      console.log(
+        `Swap Loadout: ${ch.swapSummary.items.join(' + ')} | Swap FCR ${ch.swapSummary.fcr}% | Swap MF ${ch.swapSummary.magicFind}% | Swap Hell Res ${sh.fire}/${sh.cold}/${sh.lightning}/${sh.poison}${ch.swapSummary.likelyOnMfSwap ? ' [ON MF SWAP]' : ''}`,
+      );
+    }
+    console.log('\nEquipped:');
     for (const i of [...ch.equipped, ...ch.swap]) {
       console.log(`  [${i.slot}] ${i.name}${i.ethereal ? ' (ETH)' : ''}${i.totalSockets ? ` (${i.filledSockets}/${i.totalSockets}os)` : ''}`);
     }
@@ -183,7 +193,34 @@ async function main(): Promise<void> {
     }
     console.log(`Diff since ${diff.previousTimestamp}:`);
     console.log(`  Shared Gold: ${diff.sharedGoldDelta >= 0 ? '+' : ''}${diff.sharedGoldDelta.toLocaleString()}`);
-    console.log(`  Added (${diff.itemsAdded.length}):`, diff.itemsAdded.map((i) => `${i.name} @ ${i.location}`).join(', ') || 'none');
+    if (diff.newCharacters.length) {
+      console.log(`  New Characters (${diff.newCharacters.length}): ${diff.newCharacters.join(', ')}`);
+    }
+    if (diff.characterChanges.length) {
+      console.log(`  Character Changes (${diff.characterChanges.length}):`);
+      for (const cc of diff.characterChanges) {
+        const parts: string[] = [];
+        if (cc.levelDelta !== 0) parts.push(`L${cc.oldLevel} -> L${cc.newLevel}`);
+        if (cc.newlyCompletedQuests.length) parts.push(`+${cc.newlyCompletedQuests.join(', ')}`);
+        if (cc.equippedAdded.length) parts.push(`equipped: ${cc.equippedAdded.join(', ')}`);
+        console.log(`    • ${cc.name}: ${parts.join(' | ')}`);
+      }
+    }
+    if (diff.itemsAdded.length) {
+      console.log(`  Added (${diff.itemsAdded.length}):`);
+      for (const i of diff.itemsAdded) {
+        const tags = [
+          i.quality,
+          i.ethereal ? 'ETH' : '',
+          i.totalSockets ? `${i.totalSockets - i.openSockets}/${i.totalSockets}os` : '',
+          i.itemLevel ? `ilvl ${i.itemLevel}` : '',
+        ].filter(Boolean).join(', ');
+        const mods = i.mods.length ? ` — ${i.mods.slice(0, 4).join(' | ')}` : '';
+        console.log(`    • ${i.name} [${tags}] @ ${i.location}${mods}`);
+      }
+    } else {
+      console.log('  Added (0): none');
+    }
     console.log(`  Moved (${diff.itemsMoved.length}):`, diff.itemsMoved.map((i) => `${i.name} (${i.from} -> ${i.to})`).join(', ') || 'none');
     console.log(`  Removed (${diff.itemsRemoved.length}):`, diff.itemsRemoved.map((i) => i.name).join(', ') || 'none');
     if (diff.tab6Deltas.length) {
@@ -203,6 +240,21 @@ async function main(): Promise<void> {
     const diff = prev ? diffSnapshots(prev, account) : undefined;
     writeDashboardHtml(outPath, account, rw, diff, advice);
     console.log(`Wrote self-contained HTML dashboard: ${outPath}`);
+    if (advice) {
+      const { audit } = resolveDashboardAdvice(account, rw, advice);
+      console.log(
+        `Advice audit: ${audit.curatedCount}/${audit.totalSharedItems} curated · ${audit.heuristicCount} uncurated · ${audit.orphanedCleanupEntries.length} orphaned · ${audit.unresolvedTokens.length} unresolved [[loc:...]] tokens`,
+      );
+      if (audit.uncuratedItems.length) {
+        console.log(
+          '  Uncurated drops:',
+          audit.uncuratedItems.slice(0, 10).map((u) => `${u.name} @ ${u.location} (${u.autoVerdict})`).join(' | '),
+        );
+      }
+      if (audit.unresolvedTokens.length) {
+        console.log('  Unresolved [[loc:...]] tokens:', audit.unresolvedTokens.join(', '));
+      }
+    }
     return;
   }
 
