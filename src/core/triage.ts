@@ -186,7 +186,7 @@ function autoNextSteps(account: AccountSnapshot, runewords: RunewordReport): Nex
       steps.push({
         id: `auto-swap-${c.name}`,
         priority: 'P1',
-        title: `${c.name}: Logged out on MF Swap (${c.totalStats.magicFind}% MF) — press W before farming`,
+        title: `${c.name}: Logged out on MF Swap (${c.totalStats.magicFind}% MF) — swap weapons before farming`,
         detail: `Main gear sits on Weapon Swap (${c.swapSummary.items.join(' + ')} → ${c.swapSummary.fcr}% FCR, Hell Res ${c.swapSummary.hellResists.fire}/${c.swapSummary.hellResists.cold}/${c.swapSummary.hellResists.lightning}/${c.swapSummary.hellResists.poison}).`,
         character: c.name,
       });

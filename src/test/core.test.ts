@@ -276,6 +276,8 @@ describe('d2r-mcp core', () => {
     assert.ok(html.includes('MF Swap Active'));
     assert.ok(html.includes('Trav Barb Guide'));
     assert.ok(html.includes('5-Tab Shared Stash Blueprint'));
+    assert.ok(html.includes('function linkItemRefs'));
+    assert.ok(!/press <b>W<\/b>|press W before farming/i.test(html));
     const m = html.match(/<script>([\s\S]*?)<\/script>/);
     assert.ok(m, 'script tag present');
     new Function(m[1]);

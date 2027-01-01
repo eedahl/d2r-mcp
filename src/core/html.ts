@@ -118,6 +118,8 @@ header.topbar{position:sticky;top:0;z-index:40;background:rgba(11,13,18,.92);bac
 .pd-swap-btn{grid-column:2;grid-row:4;background:#1e2436;border:1px solid var(--gold-dim);color:var(--gold);border-radius:6px;cursor:pointer;font-size:11px;font-weight:700;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
 .pd-swap-btn:hover{background:#2b3248}
 .pd-swap-btn.swapped{background:var(--gold);color:#111}
+.item-ref{border-bottom:1px dotted currentColor;cursor:help;font-weight:500}
+.item-ref:hover{filter:brightness(1.18)}
 .merc-doll{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}
 .merc-doll .pd-slot{height:64px}
 
@@ -307,8 +309,10 @@ const { account, runewords, diff, advice, stashOrg, crafting } = window.__D2R_DA
 const LS_KEY = 'd2r_mcp_checked_v2';
 const checkedSet = new Set(JSON.parse(localStorage.getItem(LS_KEY) || '[]'));
 const ITEM_BY_UID = new Map();
+const UID_BY_ITEM_OBJ = new WeakMap();
 const UID_BY_ITEM_ID = new Map();
 const RW_BY_UID = new Map();
+const UID_BY_RW_OBJ = new WeakMap();
 const CLEANUP_BY_LOC = new Map();
 for (const c of (advice.cleanup || [])) {
   if (c.tab !== undefined && c.x !== undefined && c.y !== undefined) {
@@ -323,6 +327,120 @@ const ALL_RUNES = [
 function esc(s) {
   return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
+function reEsc(s) {
+  return s.replace(/[.*+?^\\x24{}()|[\\]\\\\]/g, '\\\\$&');
+}
+function registerItem(it) {
+  if (UID_BY_ITEM_OBJ.has(it)) return UID_BY_ITEM_OBJ.get(it);
+  const uid = 'i_' + ITEM_BY_UID.size;
+  ITEM_BY_UID.set(uid, it);
+  UID_BY_ITEM_OBJ.set(it, uid);
+  if (it.id && !UID_BY_ITEM_ID.has(it.id)) UID_BY_ITEM_ID.set(it.id, uid);
+  return uid;
+}
+function registerRw(rw) {
+  if (UID_BY_RW_OBJ.has(rw)) return UID_BY_RW_OBJ.get(rw);
+  const uid = 'rw_' + RW_BY_UID.size;
+  RW_BY_UID.set(uid, rw);
+  UID_BY_RW_OBJ.set(rw, uid);
+  return uid;
+}
+
+// Pre-register all owned items & runewords so item references in text get live D2 tooltips
+const TEXT_REF_MAP = new Map();
+const COMMON_UNOWNED_RW_SKIP = new Set([
+  'Edge','Peace','Wealth','Memory','Pride','Faith','Brand','Dream','Wind','Rain','Mist','Myth',
+  'Strength','Silence','Wisdom','Pattern','Steel','Honor','Passion','Fury','Law','Voice','Death',
+  'Leaf','Malice','Nadir','Radiance','Venom','Sanctuary','Bramble','Chaos','Doom','Eternity',
+  'Exile','Famine','Gloom','Kingslayer','Stone','Harmony','Obedience','Principle','Prudence',
+  'Rift','Splendor','Wrath','Bone','Enlightenment','Obsession','Temper','Ground','Hearth','Mania'
+]);
+(function buildTextRefIndex() {
+  const allOwned = [];
+  for (const ch of (account.characters || [])) {
+    for (const it of [...ch.equipped, ...ch.swap, ...(ch.merc?.items || []), ...ch.inventory, ...ch.cube, ...ch.personalStash]) {
+      registerItem(it);
+      allOwned.push(it);
+    }
+  }
+  for (const t of (account.sharedStash?.tabs || [])) {
+    for (const it of t.items) {
+      registerItem(it);
+      allOwned.push(it);
+    }
+  }
+  const rwByName = new Map();
+  for (const list of [runewords.readyNow || [], runewords.needBase || [], runewords.oneRuneAway || []]) {
+    for (const rw of list) {
+      const uid = registerRw(rw);
+      if (!rwByName.has(rw.name)) rwByName.set(rw.name, uid);
+    }
+  }
+
+  const ownedShortRw = new Map();
+  for (const it of allOwned) {
+    const uid = registerItem(it);
+    const isDistinctiveMagic = it.quality === 'magic' && it.name !== it.baseName && it.name.length >= 12 && !/^Jewel of /i.test(it.name);
+    const isNamed = ['unique','set','runeword','crafted','rare'].includes(it.quality) || isDistinctiveMagic;
+    if (isNamed && it.name.length >= 4) {
+      const key = esc(it.name);
+      if (!TEXT_REF_MAP.has(key)) TEXT_REF_MAP.set(key, { kind: 'item', uid, quality: it.quality });
+      if (it.runeword) {
+        const shortName = it.name.replace(/\\s*\\[[^\\]]+\\]$/, '').trim();
+        if (shortName.length >= 4) {
+          const list = ownedShortRw.get(shortName) || [];
+          list.push({ uid, quality: it.quality });
+          ownedShortRw.set(shortName, list);
+        }
+      }
+    }
+  }
+  for (const [shortName, copies] of ownedShortRw.entries()) {
+    const key = esc(shortName);
+    if (TEXT_REF_MAP.has(key)) continue;
+    if (copies.length === 1) {
+      TEXT_REF_MAP.set(key, { kind: 'item', uid: copies[0].uid, quality: 'runeword' });
+    } else if (rwByName.has(shortName)) {
+      TEXT_REF_MAP.set(key, { kind: 'rw', uid: rwByName.get(shortName), quality: 'runeword' });
+    } else {
+      TEXT_REF_MAP.set(key, { kind: 'item', uid: copies[0].uid, quality: 'runeword' });
+    }
+  }
+  for (const [rwName, uid] of rwByName.entries()) {
+    if (rwName.length < 4 || COMMON_UNOWNED_RW_SKIP.has(rwName)) continue;
+    const key = esc(rwName);
+    if (!TEXT_REF_MAP.has(key)) TEXT_REF_MAP.set(key, { kind: 'rw', uid, quality: 'runeword' });
+  }
+})();
+
+const TEXT_REF_KEYS = [...TEXT_REF_MAP.keys()].sort((a, b) => b.length - a.length);
+const TEXT_REF_RE = TEXT_REF_KEYS.length
+  ? new RegExp('(?<![A-Za-z0-9\\x27])(' + TEXT_REF_KEYS.map(reEsc).join('|') + ')(?![A-Za-z0-9\\x27])', 'g')
+  : null;
+
+function linkItemRefs(html) {
+  if (!TEXT_REF_RE) return html;
+  const parts = html.split(/(<[^>]+>)/g);
+  let skipDepth = 0;
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    if (!p) continue;
+    if (p[0] === '<') {
+      if (/^<(code|a)\\b/i.test(p) || /data-(?:tip|rw)-uid=/.test(p)) skipDepth++;
+      else if (/^<\\/(code|a|span)>/i.test(p) && skipDepth > 0) skipDepth--;
+      continue;
+    }
+    if (skipDepth > 0) continue;
+    parts[i] = p.replace(TEXT_REF_RE, m => {
+      const ref = TEXT_REF_MAP.get(m);
+      if (!ref) return m;
+      const attr = ref.kind === 'rw' ? 'data-rw-uid="' + ref.uid + '"' : 'data-tip-uid="' + ref.uid + '"';
+      return '<span class="item-ref q-' + ref.quality + '" ' + attr + '>' + m + '</span>';
+    });
+  }
+  return parts.join('');
+}
+
 function fmtRich(s, boldLead = false) {
   let out = esc(s);
   if (boldLead) {
@@ -335,7 +453,7 @@ function fmtRich(s, boldLead = false) {
     .replace(/\\b(L\\d+(?:[–-]L?\\d+|\\+)?)\\b/g, '<span class="lvl-chip">$1</span>')
     .replace(/(\\/(?:players\\s*\\d|p\\d(?:[–-]\\d)?))/gi, '<code>$1</code>')
     .replace(/→/g, '<span class="arr">→</span>');
-  return out;
+  return linkItemRefs(out);
 }
 function fmtGold(n) { return Number(n || 0).toLocaleString('en-US'); }
 function resColor(v, cap) { return v >= cap ? 'var(--good)' : v >= 45 ? 'var(--gold)' : v >= 0 ? 'var(--warn)' : 'var(--bad)'; }
@@ -349,17 +467,6 @@ function itemLoc(it) {
   return it.owner + ' ' + it.container.replace('_',' ') + ' (' + (it.x ?? 0) + ',' + (it.y ?? 0) + ')';
 }
 function itemKey(it) { return it.owner + ':' + it.container + ':' + (it.tab || 0) + ':' + it.id + ':' + (it.x ?? '') + ':' + (it.y ?? ''); }
-function registerItem(it) {
-  const uid = 'i_' + ITEM_BY_UID.size;
-  ITEM_BY_UID.set(uid, it);
-  if (it.id && !UID_BY_ITEM_ID.has(it.id)) UID_BY_ITEM_ID.set(it.id, uid);
-  return uid;
-}
-function registerRw(rw) {
-  const uid = 'rw_' + RW_BY_UID.size;
-  RW_BY_UID.set(uid, rw);
-  return uid;
-}
 function saveChecked() { localStorage.setItem(LS_KEY, JSON.stringify([...checkedSet])); }
 function toggleCheck(key) {
   if (checkedSet.has(key)) checkedSet.delete(key); else checkedSet.add(key);
@@ -573,8 +680,8 @@ function buildPaperdollHtml(ch, swapped) {
     renderSlot('pd-belt', 'Belt', bySlot.get('Belt')) +
     renderSlot('pd-ringr', 'Ring R', bySlot.get('Ring (R)')) +
     renderSlot('pd-boots', 'Boots', bySlot.get('Boots')) +
-    '<button class="pd-swap-btn' + (swapped ? ' swapped' : '') + '" data-swap-char="' + esc(ch.name) + '">' +
-      '<span>W</span><span style="font-size:9px">' + (swapped ? 'SWAP II' : 'MAIN I') + '</span></button>';
+    '<button class="pd-swap-btn' + (swapped ? ' swapped' : '') + '" data-swap-char="' + esc(ch.name) + '" title="Toggle Weapon Swap (I ↔ II)">' +
+      '<span>⇄</span><span style="font-size:9px">' + (swapped ? 'SWAP II' : 'MAIN I') + '</span></button>';
 }
 
 const swapState = {};
@@ -650,7 +757,7 @@ function renderCharacterPanel(ch) {
   '</div>' : '';
 
   const swapBannerHtml = ch.swapSummary && ch.swapSummary.likelyOnMfSwap
-    ? '<div class="pills" style="margin-top:8px"><span class="pill warn"><b>MF Swap Active:</b> Logged out on ' + ch.totalStats.magicFind + '% MF swap — press <b>W</b> for ' +
+    ? '<div class="pills" style="margin-top:8px"><span class="pill warn"><b>MF Swap Active:</b> Logged out on ' + ch.totalStats.magicFind + '% MF swap — swap weapons for ' +
       esc(ch.swapSummary.items.join(' + ')) + ' (' + ch.swapSummary.fcr + '% FCR · Hell Res ' +
       ch.swapSummary.hellResists.fire + '/' + ch.swapSummary.hellResists.cold + '/' + ch.swapSummary.hellResists.lightning + '/' + ch.swapSummary.hellResists.poison + ')</span></div>'
     : '';
