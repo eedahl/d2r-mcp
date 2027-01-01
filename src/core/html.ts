@@ -315,8 +315,10 @@ const RW_BY_UID = new Map();
 const UID_BY_RW_OBJ = new WeakMap();
 const CLEANUP_BY_LOC = new Map();
 for (const c of (advice.cleanup || [])) {
-  if (c.tab !== undefined && c.x !== undefined && c.y !== undefined) {
-    CLEANUP_BY_LOC.set(c.tab + ':' + c.x + ':' + c.y, c);
+  if (c.owner && c.x !== undefined && c.y !== undefined) {
+    CLEANUP_BY_LOC.set('personal:' + c.owner + ':' + c.x + ':' + c.y, c);
+  } else if (c.tab !== undefined && c.x !== undefined && c.y !== undefined) {
+    CLEANUP_BY_LOC.set('shared:' + c.tab + ':' + c.x + ':' + c.y, c);
   }
 }
 const ALL_RUNES = [
@@ -458,8 +460,24 @@ function fmtRich(s, boldLead = false) {
 function fmtGold(n) { return Number(n || 0).toLocaleString('en-US'); }
 function resColor(v, cap) { return v >= cap ? 'var(--good)' : v >= 45 ? 'var(--gold)' : v >= 0 ? 'var(--warn)' : 'var(--bad)'; }
 function itemAdvice(it) {
-  if (it.container !== 'shared_stash') return null;
-  return CLEANUP_BY_LOC.get((it.tab || 0) + ':' + (it.x ?? 0) + ':' + (it.y ?? 0)) || null;
+  if (it.container === 'shared_stash') {
+    return CLEANUP_BY_LOC.get('shared:' + (it.tab || 0) + ':' + (it.x ?? 0) + ':' + (it.y ?? 0)) || null;
+  }
+  if (it.container === 'personal_stash') {
+    return CLEANUP_BY_LOC.get('personal:' + it.owner + ':' + (it.x ?? 0) + ':' + (it.y ?? 0)) || null;
+  }
+  return null;
+}
+function itemStashTabKey(it) {
+  if (it.container === 'shared_stash') return 'shared:' + (it.tab || 0);
+  if (it.container === 'personal_stash') return 'char:' + it.owner;
+  return '';
+}
+function matchesStashTab(itemTabKey, activeKey) {
+  if (activeKey === 'all') return true;
+  if (activeKey === 'all-shared') return itemTabKey.startsWith('shared:');
+  if (activeKey === 'all-personal') return itemTabKey.startsWith('char:');
+  return itemTabKey === activeKey;
 }
 function itemLoc(it) {
   if (it.container === 'shared_stash') return 'Shared T' + (it.tab || '?') + ' (' + (it.x ?? 0) + ',' + (it.y ?? 0) + ')';
@@ -637,7 +655,7 @@ function renderItemTable(items, showLoc = true, tableId = '') {
       : '<span class="muted">—</span>';
     const noteText = adv ? adv.reason : (it.mods || []).slice(0, 4).join(' · ');
     return '<tr class="hoverable' + (done ? ' done' : '') + '" data-tip-uid="' + uid + '" data-chk-key="' + esc(key) + '"' +
-      ' data-q="' + esc(it.quality) + '" data-verdict="' + esc(adv ? adv.verdict : '') + '" data-tab="' + (it.tab || 0) + '" data-eth="' + (it.ethereal ? '1' : '0') + '"' +
+      ' data-q="' + esc(it.quality) + '" data-verdict="' + esc(adv ? adv.verdict : '') + '" data-tab="' + (it.tab || 0) + '" data-stab="' + esc(itemStashTabKey(it)) + '" data-eth="' + (it.ethereal ? '1' : '0') + '"' +
       ' data-sock="' + it.totalSockets + '" data-search="' + searchBlob + '">' +
       '<td style="width:26px"><input type="checkbox"' + (done ? ' checked' : '') + ' data-row-chk="1"></td>' +
       '<td>' + verdCell + '</td>' +
@@ -796,60 +814,101 @@ function renderCharacterPanel(ch) {
   '</section>';
 }
 
-// ---------- Shared Stash & Cleanup Panel (Visual 10x10 Grid + Cleanup Table) ----------
-let activeStashTab = 1;
+// ---------- Shared & Personal Stash Cleanup Panel (Visual 10x10 Grid + Cleanup Table) ----------
+let activeStashTab = 'shared:1';
 let stashMode = 'grid';
 let activeVerdict = '';
 
 function renderStashPanel() {
   const tabs = account.sharedStash?.tabs || [];
   const allShared = tabs.flatMap(t => t.items);
-  const vCounts = { MOVE: 0, KEEP: 0, CRAFT: 0, SELL: 0 };
-  for (const it of allShared) {
-    const v = itemAdvice(it)?.verdict;
-    if (v && vCounts[v] !== undefined) vCounts[v]++;
-  }
+  const chars = account.characters || [];
+  const allPersonal = chars.flatMap(c => c.personalStash || []);
+  const allStash = [...allShared, ...allPersonal];
+
   const orgTabsByNum = new Map((stashOrg?.tabs || []).map(ot => [ot.tab, ot]));
+  const lockerClassesByChar = new Map();
+  for (const [cls, chName] of Object.entries(stashOrg?.classLockers || {})) {
+    const list = lockerClassesByChar.get(chName) || [];
+    list.push(cls);
+    lockerClassesByChar.set(chName, list);
+  }
+
   const shortTabName = n => {
     const t = orgTabsByNum.get(n);
     if (!t) return 'Tab ' + n;
     return 'T' + n + ' · ' + t.title.split('&')[0].trim().replace(/^Shared\\s+/i, '');
   };
-  const tabBtns = tabs.map(t => {
-    const ot = orgTabsByNum.get(t.tab);
-    const tip = ot ? ' title="' + esc(ot.title + ' — ' + ot.role) + '"' : '';
-    return '<button class="subtab' + (t.tab === activeStashTab ? ' active' : '') + '" data-stab="' + t.tab + '"' + tip + ' onclick="setStashTab(' + t.tab + ')">' + esc(shortTabName(t.tab)) + ' (' + t.items.length + ')</button>';
-  }).join('') + '<button class="subtab" data-stab="0" onclick="setStashTab(0)">All Tabs (' + allShared.length + ')</button>';
+  const sharedBtns = '<span class="small muted" style="align-self:center;margin-right:2px;font-weight:700">Shared:</span>' +
+    tabs.map(t => {
+      const key = 'shared:' + t.tab;
+      const ot = orgTabsByNum.get(t.tab);
+      const tip = ot ? ' title="' + esc(ot.title + ' — ' + ot.role) + '"' : '';
+      return '<button class="subtab' + (key === activeStashTab ? ' active' : '') + '" data-stab="' + key + '"' + tip + '>' + esc(shortTabName(t.tab)) + ' (' + t.items.length + ')</button>';
+    }).join('') +
+    '<button class="subtab" data-stab="all-shared">All Shared (' + allShared.length + ')</button>';
+
+  const charBtns = '<span class="small muted" style="align-self:center;margin-right:2px;font-weight:700">Personal:</span>' +
+    chars.map(ch => {
+      const key = 'char:' + ch.name;
+      const items = ch.personalStash || [];
+      const cells = items.reduce((n, it) => n + (it.w || 1) * (it.h || 1), 0);
+      const lockerCls = lockerClassesByChar.get(ch.name);
+      const lockerNote = lockerCls ? ' · ' + lockerCls.join('/') + ' Locker' : '';
+      const tip = ' title="' + esc(ch.name + ' (L' + ch.level + ' ' + ch.className + ') Personal Stash — ' + items.length + ' items (' + cells + '% full)' + lockerNote) + '"';
+      return '<button class="subtab" data-stab="' + esc(key) + '"' + tip + '>' + esc(ch.name) + ' (' + items.length + ')</button>';
+    }).join('') +
+    '<button class="subtab" data-stab="all-personal">All Personal (' + allPersonal.length + ')</button>' +
+    '<button class="subtab" data-stab="all">All Stashes (' + allStash.length + ')</button>';
 
   const verdBtns = [
-    ['', 'All Verdicts (' + allShared.length + ')'],
-    ['MOVE', 'MOVE (' + vCounts.MOVE + ')'],
-    ['SELL', 'SELL (' + vCounts.SELL + ')'],
-    ['CRAFT', 'CRAFT (' + vCounts.CRAFT + ')'],
-    ['KEEP', 'KEEP (' + vCounts.KEEP + ')'],
+    ['', 'All Verdicts'],
+    ['MOVE', 'MOVE'],
+    ['SELL', 'SELL'],
+    ['CRAFT', 'CRAFT'],
+    ['KEEP', 'KEEP'],
   ].map(([val, lbl]) =>
     '<button class="subtab' + (val === '' ? ' active' : '') + '" data-vfilter="' + val + '" onclick="setVerdictFilter(\\'' + val + '\\')">' +
-    (val ? '<span class="vbadge v-' + val + '" style="margin-right:4px">' + val[0] + '</span>' : '') + lbl + '</button>'
+    (val ? '<span class="vbadge v-' + val + '" style="margin-right:4px">' + val[0] + '</span>' : '') + lbl + ' <span data-vcount="' + val + '">(0)</span></button>'
   ).join('');
 
-  const gridPanels = tabs.map(t => {
+  const sharedGridPanels = tabs.map(t => {
+    const key = 'shared:' + t.tab;
     const ot = orgTabsByNum.get(t.tab);
     const hdr = ot
       ? 'Tab ' + t.tab + ' · ' + esc(ot.title) + ' — ' + t.items.length + ' items (' + ot.currentCells + '% full · target ≤' + ot.maxFillPct + '%)'
       : 'Tab ' + t.tab + ' — ' + t.items.length + ' items';
-    return '<div class="stash-grid-wrap" data-grid-tab="' + t.tab + '" style="' + (t.tab === activeStashTab ? '' : 'display:none') + '">' +
+    return '<div class="stash-grid-wrap" data-grid-tab="' + key + '" style="' + (key === activeStashTab ? '' : 'display:none') + '">' +
       '<div class="muted small" style="margin-bottom:6px">' + hdr + ' · Hover for D2 tooltip · Click tile to check off (syncs with Stash Org)</div>' +
       renderVisualGrid(t.items, 10, 'sgrid-' + t.tab) +
     '</div>';
   }).join('');
 
+  const personalGridPanels = chars.map(ch => {
+    const key = 'char:' + ch.name;
+    const items = ch.personalStash || [];
+    const cells = items.reduce((n, it) => n + (it.w || 1) * (it.h || 1), 0);
+    const lockerCls = lockerClassesByChar.get(ch.name);
+    const lockerBadge = lockerCls ? ' · <span style="color:var(--gold)">' + esc(lockerCls.join('/')) + ' Class Locker</span>' : '';
+    const hdr = esc(ch.name) + ' (L' + ch.level + ' ' + esc(ch.className) + ') Personal Stash — ' + items.length + ' items (' + cells + '% full)' + lockerBadge;
+    return '<div class="stash-grid-wrap" data-grid-tab="' + esc(key) + '" style="display:none">' +
+      '<div class="muted small" style="margin-bottom:6px">' + hdr + ' · Hover for D2 tooltip · Click tile to check off</div>' +
+      (items.length
+        ? renderVisualGrid(items, 10, 'sgrid-char-' + esc(ch.name))
+        : '<div class="muted small" style="padding:18px 12px;border:1px dashed var(--border);border-radius:8px;margin-bottom:10px">Personal stash is empty — ready to store ' + esc(ch.className) + '-specific gear.</div>') +
+    '</div>';
+  }).join('');
+
   return '<section class="panel" id="panel-stash"><div class="card">' +
     '<div class="stash-toolbar">' +
-      '<div class="subtabs" id="stash-subtabs">' + tabBtns + '</div>' +
+      '<div class="subtabs" id="stash-subtabs">' + sharedBtns + '</div>' +
       '<div style="margin-left:auto;display:flex;gap:6px">' +
         '<button class="subtab active" id="mode-grid" data-smode="grid">10×10 Grid</button>' +
         '<button class="subtab" id="mode-table" data-smode="table">Cleanup Table</button>' +
       '</div>' +
+    '</div>' +
+    '<div class="stash-toolbar">' +
+      '<div class="subtabs" id="stash-char-subtabs">' + charBtns + '</div>' +
     '</div>' +
     '<div class="stash-toolbar">' +
       '<div class="subtabs" id="stash-vtabs">' + verdBtns + '</div>' +
@@ -867,16 +926,18 @@ function renderStashPanel() {
       '<label class="small muted"><input type="checkbox" id="sf-hide" onchange="applyStashFilter()"> Hide checked</label>' +
       '<span class="small muted" id="sf-count" style="margin-left:auto"></span>' +
     '</div>' +
-    '<div id="stash-grids-container">' + gridPanels + '</div>' +
-    '<div id="stash-table-container" style="display:none">' + renderItemTable(allShared, true, 'stash-tbl') + '</div>' +
+    '<div id="stash-grids-container">' + sharedGridPanels + personalGridPanels + '</div>' +
+    '<div id="stash-table-container" style="display:none">' + renderItemTable(allStash, true, 'stash-tbl') + '</div>' +
   '</div></section>';
 }
 
-window.setStashTab = function(n) {
-  activeStashTab = n;
-  document.querySelectorAll('#stash-subtabs .subtab').forEach(b => b.classList.toggle('active', Number(b.dataset.stab) === n));
+window.setStashTab = function(key) {
+  activeStashTab = String(key);
+  document.querySelectorAll('#stash-subtabs .subtab, #stash-char-subtabs .subtab').forEach(b => {
+    b.classList.toggle('active', b.dataset.stab === activeStashTab);
+  });
   document.querySelectorAll('.stash-grid-wrap').forEach(w => {
-    w.style.display = (n === 0 || Number(w.dataset.gridTab) === n) ? '' : 'none';
+    w.style.display = matchesStashTab(w.dataset.gridTab || '', activeStashTab) ? '' : 'none';
   });
   applyStashFilter();
 };
@@ -898,7 +959,9 @@ window.setStashMode = function(m) {
 
 document.addEventListener('click', ev => {
   const sm = ev.target.closest('[data-smode]');
-  if (sm) setStashMode(sm.dataset.smode);
+  if (sm) { setStashMode(sm.dataset.smode); return; }
+  const st = ev.target.closest('#stash-subtabs [data-stab], #stash-char-subtabs [data-stab]');
+  if (st) setStashTab(st.dataset.stab);
 });
 
 window.applyStashFilter = function() {
@@ -909,9 +972,16 @@ window.applyStashFilter = function() {
   const hideDone = document.getElementById('sf-hide')?.checked;
   const hasFilter = Boolean(q || qual || ethOnly || sockOnly || activeVerdict);
   let shown = 0, totalScope = 0, doneScope = 0;
+  const vCounts = { '': 0, MOVE: 0, SELL: 0, CRAFT: 0, KEEP: 0 };
 
   document.querySelectorAll('#stash-grids-container .d2-tile').forEach(el => {
-    const inTab = activeStashTab === 0 || Number(el.closest('.stash-grid-wrap')?.dataset.gridTab) === activeStashTab;
+    const gridKey = el.closest('.stash-grid-wrap')?.dataset.gridTab || '';
+    const inTab = matchesStashTab(gridKey, activeStashTab);
+    if (inTab) {
+      vCounts['']++;
+      const v = el.dataset.verdict || '';
+      if (v && vCounts[v] !== undefined) vCounts[v]++;
+    }
     const okQ = !q || (el.dataset.search || '').includes(q);
     const okQual = !qual || el.dataset.q === qual;
     const okVerd = !activeVerdict || el.dataset.verdict === activeVerdict;
@@ -931,8 +1001,13 @@ window.applyStashFilter = function() {
     if (inTab && match) shown++;
   });
 
+  document.querySelectorAll('#stash-vtabs [data-vcount]').forEach(sp => {
+    const k = sp.dataset.vcount || '';
+    sp.textContent = '(' + (vCounts[k] || 0) + ')';
+  });
+
   document.querySelectorAll('#stash-tbl tbody tr').forEach(tr => {
-    const okTab = activeStashTab === 0 || Number(tr.dataset.tab) === activeStashTab;
+    const okTab = matchesStashTab(tr.dataset.stab || '', activeStashTab);
     const okQ = !q || (tr.dataset.search || '').includes(q);
     const okQual = !qual || tr.dataset.q === qual;
     const okVerd = !activeVerdict || tr.dataset.verdict === activeVerdict;
@@ -1213,8 +1288,9 @@ window.setGuideTab = function(id) {
 let activeStepPri = '';
 function renderOverviewPanel() {
   const sharedCount = (account.sharedStash?.tabs || []).reduce((n, t) => n + t.items.length, 0);
-  const sellCount = (advice.cleanup || []).filter(c => c.verdict === 'SELL').length;
-  const moveCount = (advice.cleanup || []).filter(c => c.verdict === 'MOVE').length;
+  const sharedCleanup = (advice.cleanup || []).filter(c => c.tab !== undefined);
+  const sellCount = sharedCleanup.filter(c => c.verdict === 'SELL').length;
+  const moveCount = sharedCleanup.filter(c => c.verdict === 'MOVE').length;
 
   const briefingHtml = (advice.executiveSummary && advice.executiveSummary.length)
     ? '<div class="card briefing"><h3>Account Briefing' + (advice.generatedNote ? ' <span class="muted small">' + esc(advice.generatedNote) + '</span>' : '') + '</h3>' +
@@ -1328,15 +1404,16 @@ if (advice.title) {
   document.querySelector('.brand h1').textContent = advice.title;
 }
 const sharedTotal = (account.sharedStash?.tabs || []).reduce((n, t) => n + t.items.length, 0);
+const personalTotal = (account.characters || []).reduce((n, c) => n + (c.personalStash?.length || 0), 0);
 document.getElementById('hdr-sub').textContent =
   (advice.subtitle ? advice.subtitle + ' · ' : '') +
   'Synced ' + account.generatedAt.replace('T',' ').slice(0,16) + ' UTC · ' +
-  account.characters.length + ' chars · ' + sharedTotal + ' shared items · ' + fmtGold(account.sharedStash?.gold || 0) + ' gold';
+  account.characters.length + ' chars · ' + sharedTotal + ' shared + ' + personalTotal + ' personal stash · ' + fmtGold(account.sharedStash?.gold || 0) + ' gold';
 
 const navItems = [
   ['overview', 'Overview & Plan', (advice.nextSteps || []).length],
   ...account.characters.map(c => ['char-' + c.name, c.name, 'L' + c.level]),
-  ['stash', 'Stash & Cleanup', sharedTotal],
+  ['stash', 'Stash & Cleanup', sharedTotal + personalTotal],
   ['stash-org', 'Stash Org', stashOrg ? stashOrg.scorePct + '%' : '—'],
   ['tab6', 'Tab 6 Runes & Gems', (account.sharedStash?.tab6 || []).length],
   ['runewords', 'Runewords', runewords.readyNow.length],

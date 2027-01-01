@@ -276,11 +276,58 @@ describe('d2r-mcp core', () => {
     assert.ok(html.includes('MF Swap Active'));
     assert.ok(html.includes('Trav Barb Guide'));
     assert.ok(html.includes('5-Tab Shared Stash Blueprint'));
+    assert.ok(html.includes('stash-char-subtabs'));
     assert.ok(html.includes('function linkItemRefs'));
     assert.ok(!/press <b>W<\/b>|press W before farming/i.test(html));
     const m = html.match(/<script>([\s\S]*?)<\/script>/);
     assert.ok(m, 'script tag present');
     new Function(m[1]);
+  });
+
+  it('triages personal stash items and syncs personalSuggestions MOVE verdicts', () => {
+    const acct = makeAccount([], []);
+    acct.characters[0].personalStash.push(
+      makeItem({
+        id: 'pb1',
+        name: 'Mage Plate',
+        baseName: 'Mage Plate',
+        type: 'tors',
+        kind: 'armor',
+        quality: 'normal',
+        socketed: true,
+        totalSockets: 3,
+        openSockets: 3,
+        owner: 'BlizzSorc',
+        container: 'personal_stash',
+        tab: undefined,
+        x: 1,
+        y: 2,
+      }),
+      makeItem({
+        id: 'pu1',
+        name: 'Bonesnap',
+        quality: 'unique',
+        owner: 'BlizzSorc',
+        container: 'personal_stash',
+        tab: undefined,
+        x: 4,
+        y: 0,
+      }),
+    );
+    const rw = matchRunewords(acct);
+    const resolved = resolveDashboardAdvice(acct, rw, {
+      cleanup: [{ name: 'Bonesnap', owner: 'BlizzSorc', x: 4, y: 0, verdict: 'SELL', reason: 'Duplicate twink maul' }],
+    });
+    assert.equal(resolved.audit.uncuratedItems.length, 0);
+    assert.equal(resolved.audit.orphanedCleanupEntries.length, 0);
+    const org = auditStashOrganization(acct, resolved.cleanup);
+    assert.equal(org.personalSuggestions.length, 1);
+    const synced = syncCleanupWithStashOrg(acct, resolved.cleanup, org);
+    const baseEntry = synced.find((c) => c.owner === 'BlizzSorc' && c.name === 'Mage Plate');
+    const explicitEntry = synced.find((c) => c.owner === 'BlizzSorc' && c.name === 'Bonesnap');
+    assert.equal(baseEntry?.verdict, 'MOVE');
+    assert.equal(baseEntry?.target, 'Tab 4 · Runeword Bases');
+    assert.equal(explicitEntry?.verdict, 'SELL');
   });
 
   it('audits 5-tab shared stash organization, class lockers, jewel split, and vendor clutter', () => {

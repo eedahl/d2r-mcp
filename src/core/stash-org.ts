@@ -362,17 +362,38 @@ export function syncCleanupWithStashOrg(
   cleanup: CleanupItemAdvice[],
   org: StashOrgReport,
 ): CleanupItemAdvice[] {
-  const itemByLoc = new Map<string, ParsedItem>();
+  const sharedByLoc = new Map<string, ParsedItem>();
   for (const t of account.sharedStash?.tabs ?? []) {
     for (const it of t.items) {
-      itemByLoc.set(`${it.tab ?? t.tab}:${it.x ?? 0}:${it.y ?? 0}`, it);
+      sharedByLoc.set(`${it.tab ?? t.tab}:${it.x ?? 0}:${it.y ?? 0}`, it);
+    }
+  }
+  const personalByLoc = new Map<string, ParsedItem>();
+  for (const ch of account.characters) {
+    for (const it of ch.personalStash) {
+      personalByLoc.set(`${ch.name}:${it.x ?? 0}:${it.y ?? 0}`, it);
     }
   }
   const actionById = new Map(org.actions.map((a) => [a.id, a]));
+  const personalById = new Map(org.personalSuggestions.map((a) => [a.id, a]));
 
   return cleanup.map((c) => {
+    if (c.owner && c.x !== undefined && c.y !== undefined) {
+      const it = personalByLoc.get(`${c.owner}:${c.x}:${c.y}`);
+      if (!it) return c;
+      const act = personalById.get(it.id);
+      if (act) {
+        return {
+          ...c,
+          verdict: 'MOVE',
+          target: act.toLocation,
+          reason: act.reason,
+        };
+      }
+      return c;
+    }
     if (c.tab === undefined || c.x === undefined || c.y === undefined) return c;
-    const it = itemByLoc.get(`${c.tab}:${c.x}:${c.y}`);
+    const it = sharedByLoc.get(`${c.tab}:${c.x}:${c.y}`);
     if (!it) return c;
     const act = actionById.get(it.id);
     if (act && (act.action === 'MOVE_CHAR' || act.action === 'MOVE_TAB')) {

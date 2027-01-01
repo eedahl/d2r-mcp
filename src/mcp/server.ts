@@ -245,6 +245,7 @@ export function createD2rMcpServer(): McpServer {
             .array(
               z.object({
                 name: z.string(),
+                owner: z.string().optional(),
                 tab: z.number().int().optional(),
                 x: z.number().int().optional(),
                 y: z.number().int().optional(),

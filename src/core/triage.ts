@@ -296,12 +296,13 @@ export function resolveDashboardAdvice(
 
   for (const it of sharedItems) {
     let idx = explicitCleanup.findIndex(
-      (c, i) => !usedExplicit.has(i) && c.tab === it.tab && c.x === it.x && c.y === it.y,
+      (c, i) => !usedExplicit.has(i) && !c.owner && c.tab === it.tab && c.x === it.x && c.y === it.y,
     );
     if (idx < 0) {
       idx = explicitCleanup.findIndex(
         (c, i) =>
           !usedExplicit.has(i) &&
+          !c.owner &&
           c.x === undefined &&
           c.tab === it.tab &&
           c.name.toLowerCase() === it.name.toLowerCase(),
@@ -311,6 +312,7 @@ export function resolveDashboardAdvice(
       idx = explicitCleanup.findIndex(
         (c, i) =>
           !usedExplicit.has(i) &&
+          !c.owner &&
           c.x === undefined &&
           c.tab === undefined &&
           c.name.toLowerCase() === it.name.toLowerCase(),
@@ -349,9 +351,57 @@ export function resolveDashboardAdvice(
     }
   }
 
+  // Personal stash items: match explicit owner entries first, otherwise auto-triage cleanly
+  for (const ch of account.characters) {
+    for (const it of ch.personalStash) {
+      let idx = explicitCleanup.findIndex(
+        (c, i) =>
+          !usedExplicit.has(i) &&
+          c.owner?.toLowerCase() === ch.name.toLowerCase() &&
+          c.x === it.x &&
+          c.y === it.y,
+      );
+      if (idx < 0) {
+        idx = explicitCleanup.findIndex(
+          (c, i) =>
+            !usedExplicit.has(i) &&
+            c.owner?.toLowerCase() === ch.name.toLowerCase() &&
+            c.x === undefined &&
+            c.name.toLowerCase() === it.name.toLowerCase(),
+        );
+      }
+      if (idx >= 0) {
+        usedExplicit.add(idx);
+        const c = explicitCleanup[idx];
+        resolvedCleanup.push({
+          name: it.name,
+          owner: ch.name,
+          x: it.x,
+          y: it.y,
+          verdict: c.verdict,
+          reason: loc(c.reason),
+          target: c.target,
+        });
+      } else {
+        const auto = autoTriageItem(it);
+        resolvedCleanup.push({
+          name: it.name,
+          owner: ch.name,
+          x: it.x,
+          y: it.y,
+          verdict: auto.verdict,
+          reason: auto.reason,
+        });
+      }
+    }
+  }
+
   const orphanedCleanupEntries = explicitCleanup
     .filter((_, i) => !usedExplicit.has(i))
-    .map((c) => (c.tab !== undefined && c.x !== undefined ? `${c.name} @ T${c.tab} (${c.x},${c.y})` : c.name));
+    .map((c) => {
+      if (c.owner) return `${c.name} @ ${c.owner}${c.x !== undefined ? ` (${c.x},${c.y})` : ''}`;
+      return c.tab !== undefined && c.x !== undefined ? `${c.name} @ T${c.tab} (${c.x},${c.y})` : c.name;
+    });
 
   const charAdvice: Record<string, CharacterAdvice> = {};
   for (const c of account.characters) {
@@ -368,12 +418,13 @@ export function resolveDashboardAdvice(
     .filter((e) => e.category === 'rune')
     .sort((a, b) => (b.runeNumber ?? 0) - (a.runeNumber ?? 0))[0];
 
+  const sharedCleanup = resolvedCleanup.filter((c) => c.tab !== undefined);
   const defaultSummary = [
     `${account.characters.length} characters parsed (${account.characters.filter((c) => c.level >= 70).length} in Hell) · ${sharedItems.length} shared stash items across Tabs 1–5.`,
     highestRune
       ? `Highest rune in Tab 6: ${highestRune.name} (#${highestRune.runeNumber}) · ${runewords.readyNow.length} runewords ready to craft right now with owned bases.`
       : `${runewords.readyNow.length} runewords ready to craft right now.`,
-    `Auto-triaged ${sharedItems.length} shared stash items (${resolvedCleanup.filter((c) => c.verdict === 'SELL').length} SELL, ${resolvedCleanup.filter((c) => c.verdict === 'CRAFT').length} CRAFT, ${resolvedCleanup.filter((c) => c.verdict === 'KEEP').length} KEEP, ${resolvedCleanup.filter((c) => c.verdict === 'MOVE').length} MOVE). Pass --advice advice.json to overlay custom advisor narratives & verdicts.`,
+    `Auto-triaged ${sharedItems.length} shared stash items (${sharedCleanup.filter((c) => c.verdict === 'SELL').length} SELL, ${sharedCleanup.filter((c) => c.verdict === 'CRAFT').length} CRAFT, ${sharedCleanup.filter((c) => c.verdict === 'KEEP').length} KEEP, ${sharedCleanup.filter((c) => c.verdict === 'MOVE').length} MOVE). Pass --advice advice.json to overlay custom advisor narratives & verdicts.`,
   ];
 
   const resolvedGuides: BuildGuide[] = (userAdvice?.guides ?? []).map((g) => ({

@@ -228,6 +228,7 @@ export type CleanupVerdict = 'MOVE' | 'KEEP' | 'CRAFT' | 'SELL';
 
 export interface CleanupItemAdvice {
   name: string;
+  owner?: string;
   tab?: number;
   x?: number;
   y?: number;
