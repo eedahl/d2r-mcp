@@ -6,6 +6,16 @@ Read-only **Diablo II: Resurrected (*Reign of the Warlock*, save v105)** account
 
 Parses live offline `.d2s` character saves and `ModernSharedStashSoftCoreV2.d2i` (including Tab 6 stacked runes, gems, keys, essences, and Worldstone Shards) directly in TypeScript/Node — **strictly read-only**, never modifying your saves.
 
+![Sanctuary Account Command Center — Overview & Action Queue](docs/screenshots/overview.png)
+
+## Screenshots
+
+| Character Paperdoll & Live Prose Tooltips | 10×10 Shared Stash Grid & Cleanup Triage |
+| :---: | :---: |
+| [![Character Paperdoll & Live D2 Tooltips](docs/screenshots/character-paperdoll.png)](docs/screenshots/character-paperdoll.png) | [![10x10 Shared Stash Grid & Set-Bonus Split](docs/screenshots/shared-stash-grid.png)](docs/screenshots/shared-stash-grid.png) |
+| **Tab 6 · 33-Rune Ladder & Batch Crafting Bench** | **Runeword Matcher & Live Rune Stock Tooltips** |
+| [![33-Rune Ladder and Batch Crafting Bench](docs/screenshots/runes-and-crafting.png)](docs/screenshots/runes-and-crafting.png) | [![Runeword Matcher with v105 Roll Ranges](docs/screenshots/runewords.png)](docs/screenshots/runewords.png) |
+
 ## Highlights
 
 - **Full v105 Binary Save Parser:** Characters (including Warlock), skills, exact `gf` attributes, `Woo!` quest flags (Anya scrolls, Lam Esen, Larzuk sockets, Akara respecs), rolled item defenses, socketed children, and non-zero Tab 6 stackables.
